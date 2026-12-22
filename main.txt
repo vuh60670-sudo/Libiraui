@@ -1,4 +1,4 @@
--- HZAYDAY UI LIBRARY (Apple Liquid Glass 3D & Spatial Motion Edition - Layout Fixed)
+-- HZAYDAY UI LIBRARY (Apple Liquid Glass 3D & Spatial Motion Edition - Full Pages Restored)
 -- Includes: 3D Volumetric Glass (Top Specular Bevel, Sub-surface Refraction),
 -- Overflow-Safe Horizontal SubTab Scrolling, Layout-Locked Tactile Detent,
 -- MotionController (Token Lock & Anti-Clutter), Magnetic Rail Pills,
@@ -269,7 +269,7 @@ local HzaydayLib = (function()
 		return InstanceUtility.AddGlassRim(Parent, Thickness, Transparency, true)
 	end
 
-	-- Self-contained 3D Volumetric Liquid Glass (never injects extra siblings into Parent)
+	-- Self-contained 3D Volumetric Liquid Glass (Top Specular Bevel + Bottom 3D Rim Lip + Sub-surface Refraction)
 	Glass.Apply3D = function(Target: GuiObject, Options: {
 		Thickness: number?,
 		RimTransparency: number?,
@@ -290,7 +290,7 @@ local HzaydayLib = (function()
 			Options.Ambient == true
 		)
 
-		-- 2. Top Specular Curvature Bevel + Bottom 3D Rim Lip (inside Target)
+		-- 2. Top Specular Curvature Bevel + Bottom 3D Shadow Lip
 		if not Target:FindFirstChild("_LiquidBevel") then
 			local Bevel = Instance.new("Frame")
 			Bevel.Name = "_LiquidBevel"
@@ -324,7 +324,7 @@ local HzaydayLib = (function()
 			bGrad.Parent = Bevel
 		end
 
-		-- 3. Inner Sub-surface Refraction Glow (inside Target)
+		-- 3. Inner Sub-surface Refraction Glow
 		if Options.Tint and not Target:FindFirstChild("_LiquidVolume") then
 			local Volume = Instance.new("Frame")
 			Volume.Name = "_LiquidVolume"
@@ -365,7 +365,7 @@ local HzaydayLib = (function()
 		Sweep.BackgroundTransparency = PeakTransparency or 0.84
 		Sweep.BorderSizePixel = 0
 		Sweep.Size = UDim2.fromScale(1, 1)
-		Sweep.ZIndex = (Target.ZIndex or 1) + 3
+		Sweep.ZIndex = (Target.ZIndex or 1) + 4
 		Sweep.Active = false
 		Sweep.Parent = Target
 		if corner then
@@ -396,7 +396,6 @@ local HzaydayLib = (function()
 		tw:Play()
 	end
 
-	-- Layout-Safe 3D Tactile Detent (only animates UIScale & internal bevel/stroke, never breaks layout Position)
 	Glass.AttachDetent = function(Button: GuiButton, Window: { [string]: any }?, SweepOnClick: boolean?)
 		local Scale = Button:FindFirstChild("_DetentScale") :: UIScale
 		if not Scale then
@@ -2021,7 +2020,6 @@ local HzaydayLib = (function()
 		end)
 		InstanceUtility.Text(Page, "P A G E   /   " .. Tab.Name, 11, Fonts.Bold, HzaydaySettings.Accent, UDim2.fromOffset(102, 132))
 		InstanceUtility.Text(Page, Tab.Name, 32, Fonts.Heavy, HzaydaySettings.White, UDim2.fromOffset(100, 146))
-		-- Overflow-safe Horizontal ScrollingFrame for SubTab Pills
 		Tab.Pills = InstanceUtility.Create("ScrollingFrame", {
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
@@ -2844,7 +2842,8 @@ local HzaydayLib = (function()
 			ScaleType = Enum.ScaleType.Crop,
 		}, Window.Main)
 		WindowUtility.BuildStage(Window, Config)
-		Window.Layout = InstanceUtility.Create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 5 }, Window.Main)
+		-- IMPORTANT: Window.Layout MUST NOT have ClipsDescendants = true, otherwise Page (X=1), Tab (X=2), About (X=3) get clipped out!
+		Window.Layout = InstanceUtility.Create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 5 }, Window.Main)
 		Window.LayoutScale = InstanceUtility.Create("UIScale", { Scale = 1 }, Window.Layout)
 		PageUtility.BuildHome(Window, Config)
 		PageUtility.BuildPage(Window)
