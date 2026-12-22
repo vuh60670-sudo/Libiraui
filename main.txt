@@ -1,6 +1,8 @@
--- HZAYDAY UI LIBRARY (Full & Uncut)
--- Includes: RGB Animated Borders, Smooth Page/Tab Transitions, GitHub Image Loader & Cache,
--- Search System, Config Save/Load, Device & Language Selector, Floating Mobile/PC Toggle, Dialogs & Toasts.
+-- HZAYDAY UI LIBRARY (Upgraded Luxury Glass & Motion Edition)
+-- Includes: MotionController (Token Lock & Anti-Clutter), Spatial Origin Open/Close,
+-- Specular Glass Sweep, Magnetic Rail Pills, Ambient Topo/Glow Breath,
+-- Directional Parallax, Cross-fade + Micro-zoom Image Loader, Glass Toast Progress,
+-- Frosted Depth Dialog, Search, Config Save/Load, Device & Language Selector.
 
 local function LoadGithubLogosToWorkspace(customUrls: { string }?, customFolder: string?)
 	local folder = customFolder or "hzayday/anime_logos"
@@ -50,6 +52,8 @@ local HzaydayLib = (function()
 	local CoreGui: CoreGui = game:GetService("CoreGui")
 	local InsertService: InsertService = game:GetService("InsertService")
 	local HttpService: HttpService = game:GetService("HttpService")
+	local TextService: TextService = game:GetService("TextService")
+	local Lighting: Lighting = game:GetService("Lighting")
 
 	local HzaydaySettings = {
 		Logo = "rbxassetid://138691340576184",
@@ -105,17 +109,26 @@ local HzaydayLib = (function()
 			Intro = { Yaw = 90, Pitch = 2, Distance = 2.5, Fov = 17, Lift = 0.02, Shift = 0 },
 			IntroNear = { Yaw = 90, Pitch = 3, Distance = 2.2, Fov = 17, Lift = 0.02, Shift = 0 },
 		},
-		IntroWipe = 2.8,
-		IntroHold = 0.9,
-		IntroReveal = 2,
-		Dim = { Home = 1, Page = 0.72, Tab = 0.36, About = 0.86 },
+		IntroWipe = 1.6,
+		IntroHold = 0.35,
+		IntroReveal = 1.1,
+		Dim = { Home = 1, Page = 0.74, Tab = 0.42, About = 0.86 },
 		Scale = 0.8,
 		GhostY = 186,
 		BadgeTilt = 29,
 		BadgeSpin = 90,
 		TabTurn = 14,
-		SlideTime = 1.05,
-		SlideDrop = 34,
+		SlideTime = 0.58,
+		SlideDrop = 22,
+		Motion = {
+			Fast = 0.16,
+			Base = 0.28,
+			Slow = 0.48,
+			Open = 0.36,
+			Close = 0.26,
+			Sweep = 0.65,
+			Stagger = 0.032,
+		},
 		Looks = {
 			{ Prefix = "TailGlow", Color = Color3.fromRGB(255, 165, 175), Transparency = 0.72 },
 			{ Prefix = "Glow", Color = Color3.fromRGB(135, 206, 250), Transparency = 0.76 },
@@ -128,60 +141,69 @@ local HzaydayLib = (function()
 
 	local Hzayday = {}
 	local InstanceUtility = {}
+	local Motion = {}
+	local Glass = {}
 
-	local RGB_COLOR_SEQ = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 165, 175)),
-		ColorSequenceKeypoint.new(0.33, Color3.fromRGB(255, 232, 230)),
-		ColorSequenceKeypoint.new(0.66, Color3.fromRGB(135, 206, 250)),
-		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 165, 175)),
+	local ActiveTweens = setmetatable({}, { __mode = "k" })
+	local RimGradients = setmetatable({}, { __mode = "k" })
+
+	local LUXURY_RIM_SEQ = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 224, 228)),
+		ColorSequenceKeypoint.new(0.28, Color3.fromRGB(255, 165, 175)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(135, 206, 250)),
+		ColorSequenceKeypoint.new(0.80, Color3.fromRGB(255, 232, 230)),
+		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 224, 228)),
 	})
 
-	local RGBGradients = setmetatable({}, { __mode = "k" })
+	local SWEEP_SEQ = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 240, 242)),
+		ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(185, 225, 255)),
+	})
 
-	InstanceUtility.AddRGBBorder = function(Parent: Instance, Thickness: number?, Transparency: number?)
-		local Stroke = Parent:FindFirstChildOfClass("UIStroke")
-		if not Stroke then
-			Stroke = Instance.new("UIStroke")
-			Stroke.Name = "RGBStroke"
-			Stroke.Color = Color3.new(1, 1, 1)
-			Stroke.Thickness = Thickness or 1.5
-			Stroke.Transparency = Transparency or 0.1
-			Stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-			Stroke.Parent = Parent
+	Motion.Play = function(Object: Instance, Time: number, Goal: { [string]: any }, Style: Enum.EasingStyle?, Direction: Enum.EasingDirection?)
+		if not Object or not Object.Parent then return nil end
+		local prev = ActiveTweens[Object]
+		if prev then
+			for prop, tw in pairs(prev) do
+				if Goal[prop] ~= nil then
+					pcall(tw.Cancel, tw)
+					prev[prop] = nil
+				end
+			end
 		else
-			Stroke.Color = Color3.new(1, 1, 1)
-			if Thickness then Stroke.Thickness = Thickness end
-			if Transparency then Stroke.Transparency = Transparency end
-			Stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			prev = {}
+			ActiveTweens[Object] = prev
 		end
-		local Grad = Stroke:FindFirstChildOfClass("UIGradient")
-		if not Grad then
-			Grad = Instance.new("UIGradient")
-			Grad.Name = "RGBGradient"
-			Grad.Color = RGB_COLOR_SEQ
-			Grad.Rotation = 0
-			Grad.Parent = Stroke
-		else
-			Grad.Color = RGB_COLOR_SEQ
-			Grad.Transparency = NumberSequence.new(0)
+		local Tween = TweenService:Create(
+			Object,
+			TweenInfo.new(Time, Style or Enum.EasingStyle.Quint, Direction or Enum.EasingDirection.Out),
+			Goal
+		)
+		for prop in pairs(Goal) do
+			prev[prop] = Tween
 		end
-		RGBGradients[Grad] = true
-		return Stroke, Grad
+		Tween.Completed:Connect(function()
+			if ActiveTweens[Object] then
+				for prop in pairs(Goal) do
+					if ActiveTweens[Object][prop] == Tween then
+						ActiveTweens[Object][prop] = nil
+					end
+				end
+			end
+		end)
+		Tween:Play()
+		return Tween
 	end
 
-	local CardUtility = {}
-	local CarUtility = {}
-	local CameraUtility = {}
-	local PageUtility = {}
-	local TabUtility = {}
-	local ControlUtility = {}
-	local SectionUtility = {}
-	local WindowUtility = {}
-	local IntroUtility = {}
-	local DeviceUtility = {}
-	local LanguageUtility = { Dropdowns = setmetatable({}, { __mode = "k" }) }
-	local ConfigUtility = {}
-	local SearchUtility = {}
+	Motion.CancelAll = function(Object: Instance)
+		local prev = ActiveTweens[Object]
+		if not prev then return end
+		for prop, tw in pairs(prev) do
+			pcall(tw.Cancel, tw)
+			prev[prop] = nil
+		end
+	end
 
 	InstanceUtility.Junk = function()
 		local Chars = {}
@@ -204,11 +226,140 @@ local HzaydayLib = (function()
 	end
 
 	InstanceUtility.Tween = function(Object: Instance, Time: number, Goal: { [string]: any })
-		TweenService:Create(Object, TweenInfo.new(Time, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), Goal):Play()
+		return Motion.Play(Object, Time, Goal, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 	end
 
 	InstanceUtility.Slide = function(Object: Instance, Goal: { [string]: any })
-		TweenService:Create(Object, TweenInfo.new(HzaydaySettings.SlideTime, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), Goal):Play()
+		return Motion.Play(Object, HzaydaySettings.SlideTime, Goal, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+	end
+
+	InstanceUtility.AddGlassRim = function(Parent: Instance, Thickness: number?, Transparency: number?, Ambient: boolean?)
+		local Stroke = Parent:FindFirstChildOfClass("UIStroke")
+		if not Stroke then
+			Stroke = Instance.new("UIStroke")
+			Stroke.Name = "GlassRimStroke"
+			Stroke.Color = Color3.new(1, 1, 1)
+			Stroke.Thickness = Thickness or 1.4
+			Stroke.Transparency = Transparency or 0.45
+			Stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			Stroke.Parent = Parent
+		else
+			Stroke.Color = Color3.new(1, 1, 1)
+			if Thickness then Stroke.Thickness = Thickness end
+			if Transparency then Stroke.Transparency = Transparency end
+			Stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		end
+		local Grad = Stroke:FindFirstChildOfClass("UIGradient")
+		if not Grad then
+			Grad = Instance.new("UIGradient")
+			Grad.Name = "GlassRimGradient"
+			Grad.Color = LUXURY_RIM_SEQ
+			Grad.Rotation = 35
+			Grad.Parent = Stroke
+		else
+			Grad.Color = LUXURY_RIM_SEQ
+		end
+		if Ambient then
+			RimGradients[Grad] = true
+		end
+		return Stroke, Grad
+	end
+
+	InstanceUtility.AddRGBBorder = function(Parent: Instance, Thickness: number?, Transparency: number?)
+		return InstanceUtility.AddGlassRim(Parent, Thickness, Transparency, true)
+	end
+
+	Glass.Sweep = function(Target: GuiObject, Window: { [string]: any }?, Duration: number?, PeakTransparency: number?)
+		if Window and Window.Lite then return end
+		if not Target or not Target.Parent then return end
+		local old = Target:FindFirstChild("_GlassSweep")
+		if old then old:Destroy() end
+		local corner = Target:FindFirstChildOfClass("UICorner")
+		local Sweep = Instance.new("Frame")
+		Sweep.Name = "_GlassSweep"
+		Sweep.BackgroundColor3 = Color3.new(1, 1, 1)
+		Sweep.BackgroundTransparency = PeakTransparency or 0.86
+		Sweep.BorderSizePixel = 0
+		Sweep.Size = UDim2.fromScale(1, 1)
+		Sweep.ZIndex = (Target.ZIndex or 1) + 2
+		Sweep.Active = false
+		Sweep.Parent = Target
+		if corner then
+			local c = Instance.new("UICorner")
+			c.CornerRadius = corner.CornerRadius
+			c.Parent = Sweep
+		end
+		local Grad = Instance.new("UIGradient")
+		Grad.Color = SWEEP_SEQ
+		Grad.Rotation = 22
+		Grad.Offset = Vector2.new(-1.15, 0)
+		Grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.38, 1),
+			NumberSequenceKeypoint.new(0.5, 0),
+			NumberSequenceKeypoint.new(0.62, 1),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		Grad.Parent = Sweep
+		local tw = TweenService:Create(
+			Grad,
+			TweenInfo.new(Duration or HzaydaySettings.Motion.Sweep, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+			{ Offset = Vector2.new(1.15, 0) }
+		)
+		tw.Completed:Connect(function()
+			if Sweep and Sweep.Parent then Sweep:Destroy() end
+		end)
+		tw:Play()
+	end
+
+	Glass.AttachDetent = function(Button: GuiButton, Window: { [string]: any }?, SweepOnClick: boolean?)
+		local Scale = Button:FindFirstChild("_DetentScale") :: UIScale
+		if not Scale then
+			Scale = Instance.new("UIScale")
+			Scale.Name = "_DetentScale"
+			Scale.Scale = 1
+			Scale.Parent = Button
+		end
+		Button.InputBegan:Connect(function(Input: InputObject)
+			if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+				Motion.Play(Scale, 0.08, { Scale = 0.974 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+			end
+		end)
+		Button.InputEnded:Connect(function(Input: InputObject)
+			if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+				Motion.Play(Scale, 0.22, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			end
+		end)
+		Button.MouseLeave:Connect(function()
+			Motion.Play(Scale, 0.2, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		end)
+		if SweepOnClick then
+			Button.MouseButton1Click:Connect(function()
+				Glass.Sweep(Button, Window, 0.52, 0.88)
+			end)
+		end
+		return Scale
+	end
+
+	Glass.AddEdgeFeathers = function(Parent: Instance, Color: Color3, Width: number, ZIndex: number)
+		for _, side in ipairs({ 0, 1 }) do
+			local Feather = Instance.new("Frame")
+			Feather.Name = "_EdgeFeather" .. side
+			Feather.BorderSizePixel = 0
+			Feather.BackgroundColor3 = Color
+			Feather.AnchorPoint = Vector2.new(side, 0)
+			Feather.Position = UDim2.fromScale(side, 0)
+			Feather.Size = UDim2.new(0, Width, 1, 0)
+			Feather.ZIndex = ZIndex
+			Feather.Active = false
+			Feather.Parent = Parent
+			local Grad = Instance.new("UIGradient")
+			Grad.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, if side == 0 then 0.25 else 1),
+				NumberSequenceKeypoint.new(1, if side == 0 then 1 else 0.25),
+			})
+			Grad.Parent = Feather
+		end
 	end
 
 	InstanceUtility.Text = function(Parent: Instance, Text: string, Size: number, FontFace: Font, Color: Color3, Position: UDim2)
@@ -247,29 +398,49 @@ local HzaydayLib = (function()
 		return Players.LocalPlayer:WaitForChild("PlayerGui")
 	end
 
-	CardUtility.Create = function(Parent: Instance, Size: UDim2, Position: UDim2)
+	local CardUtility = {}
+	local CarUtility = {}
+	local CameraUtility = {}
+	local PageUtility = {}
+	local TabUtility = {}
+	local ControlUtility = {}
+	local SectionUtility = {}
+	local WindowUtility = {}
+	local IntroUtility = {}
+	local DeviceUtility = {}
+	local LanguageUtility = { Dropdowns = setmetatable({}, { __mode = "k" }) }
+	local ConfigUtility = {}
+	local SearchUtility = {}
+
+	CardUtility.Create = function(Parent: Instance, Size: UDim2, Position: UDim2, Window: { [string]: any }?)
 		local Card = InstanceUtility.Create("TextButton", {
 			Size = Size,
 			Position = Position,
 			BackgroundColor3 = Color3.new(1, 1, 1),
-			BackgroundTransparency = 0.07,
+			BackgroundTransparency = 0.08,
 			AutoButtonColor = false,
+			ClipsDescendants = true,
 			Text = "",
 		}, Parent)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 22) }, Card)
 		InstanceUtility.Create("UIGradient", {
 			Color = ColorSequence.new({
 				ColorSequenceKeypoint.new(0, HzaydaySettings.AccentDeep),
-				ColorSequenceKeypoint.new(0.8, HzaydaySettings.Surface),
+				ColorSequenceKeypoint.new(0.75, HzaydaySettings.Surface),
 				ColorSequenceKeypoint.new(1, HzaydaySettings.Surface),
 			}),
+			Rotation = 25,
 		}, Card)
-		local Stroke = InstanceUtility.AddRGBBorder(Card, 1.6, 0.08)
+		local Stroke, Grad = InstanceUtility.AddGlassRim(Card, 1.35, 0.52, false)
+		Glass.AttachDetent(Card, Window, true)
 		Card.MouseEnter:Connect(function()
-			InstanceUtility.Tween(Stroke, 0.25, { Thickness = 2.4 })
+			Motion.Play(Stroke, 0.24, { Thickness = 1.9, Transparency = 0.12 })
+			Motion.Play(Grad, 0.45, { Rotation = 125 })
+			Glass.Sweep(Card, Window, 0.58, 0.89)
 		end)
 		Card.MouseLeave:Connect(function()
-			InstanceUtility.Tween(Stroke, 0.25, { Thickness = 1.5 })
+			Motion.Play(Stroke, 0.28, { Thickness = 1.35, Transparency = 0.52 })
+			Motion.Play(Grad, 0.45, { Rotation = 35 })
 		end)
 		return Card
 	end
@@ -279,11 +450,19 @@ local HzaydayLib = (function()
 			Size = UDim2.fromOffset(50, 50),
 			Position = Position,
 			BackgroundColor3 = HzaydaySettings.Accent,
-			BackgroundTransparency = 0.82,
+			BackgroundTransparency = 0.84,
 		}, Card)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 16) }, Tile)
-		InstanceUtility.AddRGBBorder(Tile, 1.3, 0.15)
-		InstanceUtility.Icon(Tile, Icon, 26, UDim2.fromOffset(12, 12), HzaydaySettings.White)
+		InstanceUtility.AddGlassRim(Tile, 1.2, 0.48, false)
+		local Img = InstanceUtility.Icon(Tile, Icon, 26, UDim2.fromOffset(12, 12), HzaydaySettings.White)
+		if Card:IsA("GuiButton") then
+			Card.MouseEnter:Connect(function()
+				Motion.Play(Img, 0.24, { Position = UDim2.fromOffset(12, 10), Rotation = -4 })
+			end)
+			Card.MouseLeave:Connect(function()
+				Motion.Play(Img, 0.24, { Position = UDim2.fromOffset(12, 12), Rotation = 0 })
+			end)
+		end
 		return Tile
 	end
 
@@ -347,18 +526,27 @@ local HzaydayLib = (function()
 		Window.AnimeLogos = Logos
 		Window.Car = { Loaded = true }
 		Window.AnimeImage.Image = Logos[1]
+		if Window.AnimeScale then Window.AnimeScale.Scale = 1 end
 
 		task.spawn(function()
 			local idx = 1
 			while Window.Gui and Window.Gui.Parent do
-				task.wait(Window.ImageInterval or 4)
+				task.wait(Window.ImageInterval or 4.5)
 				if not Window.Lite and Window.Open ~= false and #Window.AnimeLogos > 1 then
 					idx = (idx % #Window.AnimeLogos) + 1
-					InstanceUtility.Tween(Window.AnimeImage, 0.45, { ImageTransparency = 1 })
-					task.wait(0.45)
+					Motion.Play(Window.AnimeImage, 0.38, { ImageTransparency = 1 })
+					if Window.AnimeScale then
+						Motion.Play(Window.AnimeScale, 0.38, { Scale = 1.035 })
+					end
+					task.wait(0.38)
 					if Window.AnimeImage and Window.AnimeImage.Parent then
 						Window.AnimeImage.Image = Window.AnimeLogos[idx]
-						InstanceUtility.Tween(Window.AnimeImage, 0.45, { ImageTransparency = 0 })
+						if Window.AnimeScale then Window.AnimeScale.Scale = 1.04 end
+						Motion.Play(Window.AnimeImage, 0.52, { ImageTransparency = 0 })
+						if Window.AnimeScale then
+							Motion.Play(Window.AnimeScale, 0.6, { Scale = 1 })
+						end
+						Glass.Sweep(Window.AnimeImage, Window, 0.72, 0.88)
 					end
 				end
 			end
@@ -379,12 +567,6 @@ local HzaydayLib = (function()
 		Window.Speed = 1.5
 	end
 
-	CameraUtility.GetGap = function(Window: { [string]: any })
-		local Pose = Window.Pose
-		local Goal = Window.Goal
-		return math.abs(Pose.Yaw - Goal.Yaw) / 60 + math.abs(Pose.Pitch - Goal.Pitch) / 40 + math.abs(Pose.Distance - Goal.Distance)
-	end
-
 	CameraUtility.Step = function(Window: { [string]: any }, dt: number)
 		if not Window.Car then return end
 		Window.Viewport.Visible = not Window.Lite and Window.Open ~= false and not Window.Sliding
@@ -393,7 +575,7 @@ local HzaydayLib = (function()
 		local targetX = (Window.Current == "About") and 0.27 or 0.73
 		local curX = Window.AnimeImage.Position.X.Scale
 		if math.abs(curX - targetX) > 0.002 then
-			local k = 1 - math.exp(-dt * 6)
+			local k = 1 - math.exp(-dt * 6.5)
 			Window.AnimeImage.Position = UDim2.new(curX + (targetX - curX) * k, 0, 0.54, 0)
 		end
 	end
@@ -426,8 +608,39 @@ local HzaydayLib = (function()
 		return Pose
 	end
 
+	PageUtility.StaggerPage = function(Window: { [string]: any }, Page: Instance)
+		if Window.Lite then return end
+		local items = {}
+		for _, child in ipairs(Page:GetDescendants()) do
+			if child:IsA("Frame") or child:IsA("TextButton") then
+				if child.Name == "_StaggerCard" then
+					table.insert(items, child)
+					if #items >= 7 then break end
+				end
+			end
+		end
+		for i, card in ipairs(items) do
+			local scale = card:FindFirstChild("_DetentScale") :: UIScale
+			if not scale then
+				scale = Instance.new("UIScale")
+				scale.Name = "_DetentScale"
+				scale.Scale = 1
+				scale.Parent = card
+			end
+			scale.Scale = 0.96
+			task.delay((i - 1) * HzaydaySettings.Motion.Stagger, function()
+				if card and card.Parent then
+					Motion.Play(scale, 0.34, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				end
+			end)
+		end
+	end
+
 	PageUtility.Show = function(Window: { [string]: any }, Name: string)
 		if Window.Current == Name then return end
+		Window.NavToken = (Window.NavToken or 0) + 1
+		local token = Window.NavToken
+
 		local New = Window.Pages[Name]
 		local Section = Window.TabByPage[Name] and "Page" or Name
 		for _, Tab in ipairs(Window.Tabs) do
@@ -436,25 +649,51 @@ local HzaydayLib = (function()
 		local Old = Window.Pages[Window.Current]
 		CameraUtility.Go(Window, { PageUtility.GetPose(Window, Name) })
 		Window.Current = Name
-		New.Position = UDim2.new(PageUtility.GetSlot(Name), 0, 0, HzaydaySettings.SlideDrop)
-		InstanceUtility.Slide(New, { Position = UDim2.fromScale(PageUtility.GetSlot(Name), 0) })
-		InstanceUtility.Slide(Old, { Position = UDim2.new(PageUtility.GetSlot(Old.Name), 0, 0, HzaydaySettings.SlideDrop) })
-		InstanceUtility.Slide(Window.Layout, { Position = UDim2.fromScale(-PageUtility.GetSlot(Name), 0) })
-		if Window.TabByPage[Old.Name] and PageUtility.GetSlot(Old.Name) == PageUtility.GetSlot(Name) then
+
+		local slotNew = PageUtility.GetSlot(Name)
+		local slotOld = PageUtility.GetSlot(Old.Name)
+		local dir = (slotNew >= slotOld) and 1 or -1
+
+		New.Position = UDim2.new(slotNew, 0, 0, HzaydaySettings.SlideDrop)
+		InstanceUtility.Slide(New, { Position = UDim2.fromScale(slotNew, 0) })
+		InstanceUtility.Slide(Old, { Position = UDim2.new(slotOld, 0, 0, -HzaydaySettings.SlideDrop * 0.6) })
+		InstanceUtility.Slide(Window.Layout, { Position = UDim2.fromScale(-slotNew, 0) })
+
+		-- Parallax nhẹ cho nền Ghost & Topo
+		if Window.Ghost and not Window.Lite then
+			Motion.Play(Window.Ghost, 0.72, { Position = UDim2.fromOffset(-slotNew * 28, HzaydaySettings.GhostY) }, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+		end
+		if Window.Topo and not Window.Lite then
+			Motion.Play(Window.Topo, 0.85, { Position = UDim2.fromOffset(-slotNew * 10 - dir * 6, 0) }, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+		end
+
+		-- Animate thanh Accent Line trên Home hoặc Fill trên About
+		if Name == "Home" and Window.HeroLine then
+			Window.HeroLine.Size = UDim2.fromOffset(0, 3)
+			Motion.Play(Window.HeroLine, 0.55, { Size = UDim2.fromOffset(50, 3) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		elseif Name == "About" and Window.SubFill then
+			Window.SubFill.Size = UDim2.fromScale(0, 1)
+			Motion.Play(Window.SubFill, 0.7, { Size = UDim2.fromScale(Window.SubUsed or 1, 1) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		end
+
+		if Window.TabByPage[Old.Name] and slotOld == slotNew then
 			Old.Visible = false
 		end
-		task.delay(0.6, function()
+		task.delay(0.42, function()
+			if Window.NavToken ~= token then return end
 			if Window.TabByPage[Old.Name] and Window.Current ~= Old.Name then
 				Old.Visible = false
 			end
 		end)
-		InstanceUtility.Tween(Window.Dim, 0.45, { BackgroundTransparency = HzaydaySettings.Dim[Name] or HzaydaySettings.Dim.Tab })
-		InstanceUtility.Tween(Window.Ghost, 0.45, { TextTransparency = Name == "Home" and 0.74 or 1 })
-		InstanceUtility.Tween(Window.GlowImage, 0.45, { ImageTransparency = Name == "Home" and 0.35 or 0.6 })
+
+		Motion.Play(Window.Dim, 0.42, { BackgroundTransparency = HzaydaySettings.Dim[Name] or HzaydaySettings.Dim.Tab })
+		Motion.Play(Window.Ghost, 0.42, { TextTransparency = Name == "Home" and 0.78 or 1 })
+		Motion.Play(Window.GlowImage, 0.42, { ImageTransparency = Name == "Home" and 0.34 or 0.62 })
 		for Key, Button in pairs(Window.NavButtons) do
-			InstanceUtility.Tween(Button, 0.3, { TextColor3 = Key == Section and Color3.new(1, 1, 1) or HzaydaySettings.Muted })
+			Motion.Play(Button, 0.28, { TextColor3 = Key == Section and Color3.new(1, 1, 1) or HzaydaySettings.Muted })
 		end
 		WindowUtility.MovePill(Window, Section)
+		PageUtility.StaggerPage(Window, New)
 	end
 
 	PageUtility.BuildHome = function(Window: { [string]: any }, Config: { [string]: any })
@@ -469,7 +708,7 @@ local HzaydayLib = (function()
 		InstanceUtility.Create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 16), SortOrder = Enum.SortOrder.LayoutOrder }, Row)
 		InstanceUtility.Text(Row, Config.HeroLeft or "HZAYDAY", 68, Fonts.Heavy, HzaydaySettings.White, UDim2.new()).LayoutOrder = 1
 		InstanceUtility.Text(Row, Config.HeroRight or "HUB", 68, Fonts.Heavy, HzaydaySettings.Accent, UDim2.new()).LayoutOrder = 2
-		InstanceUtility.Create("Frame", {
+		Window.HeroLine = InstanceUtility.Create("Frame", {
 			Size = UDim2.fromOffset(50, 3),
 			Position = UDim2.fromOffset(46, 238),
 			BackgroundColor3 = HzaydaySettings.Accent,
@@ -500,14 +739,14 @@ local HzaydayLib = (function()
 			Position = UDim2.fromOffset(40, 278),
 			Size = UDim2.fromOffset(880, 196),
 			BackgroundColor3 = HzaydaySettings.Surface,
-			BackgroundTransparency = 0.25,
+			BackgroundTransparency = 0.22,
 			ClipsDescendants = true,
 			Visible = false,
 		}, Page)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 30) }, Banner)
-		InstanceUtility.AddRGBBorder(Banner, 1.8, 0.08)
+		InstanceUtility.AddGlassRim(Banner, 1.5, 0.35, false)
 		local Glyph = InstanceUtility.Text(Banner, BannerCfg.Glyph or "H", 300, Fonts.Heavy, HzaydaySettings.Accent, UDim2.fromOffset(640, -70))
-		Glyph.TextTransparency = 0.86
+		Glyph.TextTransparency = 0.88
 		InstanceUtility.Text(Banner, BannerCfg.TopText or "H Z A Y D A Y   U I", 12, Fonts.Bold, HzaydaySettings.Accent, UDim2.fromOffset(34, 30))
 		InstanceUtility.Text(Banner, BannerCfg.Title or "Everything. One Hub.", 38, Fonts.Heavy, HzaydaySettings.White, UDim2.fromOffset(32, 50))
 		InstanceUtility.Text(Banner, BannerCfg.SubText or "Clean  ·  Fast  ·  Modular  ·  Auto Save", 15, Fonts.Medium, HzaydaySettings.Muted, UDim2.fromOffset(34, 100))
@@ -565,10 +804,8 @@ local HzaydayLib = (function()
 		task.delay(HzaydaySettings.SlideTime, function()
 			local Container = SubTab and SubTab.Container or Node.Container
 			local y = (Entry.Row.AbsolutePosition.Y - Container.AbsolutePosition.Y) / Window.Scale.Scale
-			Container.CanvasPosition = Vector2.new(0, math.max(0, Container.CanvasPosition.Y + y - 130))
-			Entry.Row.BackgroundColor3 = HzaydaySettings.Accent
-			Entry.Row.BackgroundTransparency = 0.55
-			InstanceUtility.Tween(Entry.Row, 1.6, { BackgroundTransparency = 1 })
+			Motion.Play(Container, 0.42, { CanvasPosition = Vector2.new(0, math.max(0, Container.CanvasPosition.Y + y - 130)) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			Glass.Sweep(Entry.Row, Window, 0.72, 0.78)
 		end)
 	end
 
@@ -585,14 +822,24 @@ local HzaydayLib = (function()
 			BackgroundColor3 = HzaydaySettings.Surface,
 			BackgroundTransparency = 0.1,
 			AutoButtonColor = false,
+			ClipsDescendants = true,
 			Text = "",
 			LayoutOrder = Order,
 		}, Window.Results)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 16) }, Result)
-		InstanceUtility.AddRGBBorder(Result, 1.3, 0.2)
+		local Stroke = InstanceUtility.AddGlassRim(Result, 1.2, 0.55, false)
+		Glass.AttachDetent(Result, Window, true)
 		InstanceUtility.Text(Result, Title and Title.Text or "", 16, HzaydaySettings.Fonts.Bold, HzaydaySettings.White, UDim2.fromOffset(20, 10))
 		InstanceUtility.Text(Result, SearchUtility.GetPath(Entry.Holder), 12, HzaydaySettings.Fonts.Medium, HzaydaySettings.Accent, UDim2.fromOffset(20, 33))
-		InstanceUtility.Icon(Result, "chevron-right", 18, UDim2.new(1, -40, 0.5, -9), HzaydaySettings.Accent)
+		local Arrow = InstanceUtility.Icon(Result, "chevron-right", 18, UDim2.new(1, -40, 0.5, -9), HzaydaySettings.Accent)
+		Result.MouseEnter:Connect(function()
+			Motion.Play(Stroke, 0.2, { Transparency = 0.12 })
+			Motion.Play(Arrow, 0.2, { Position = UDim2.new(1, -34, 0.5, -9) })
+		end)
+		Result.MouseLeave:Connect(function()
+			Motion.Play(Stroke, 0.22, { Transparency = 0.55 })
+			Motion.Play(Arrow, 0.22, { Position = UDim2.new(1, -40, 0.5, -9) })
+		end)
 		Result.MouseButton1Click:Connect(function()
 			SearchUtility.Go(Window, Entry)
 		end)
@@ -634,8 +881,16 @@ local HzaydayLib = (function()
 		}, Page)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Window.SearchBox)
 		InstanceUtility.Create("UIPadding", { PaddingLeft = UDim.new(0, 46), PaddingRight = UDim.new(0, 18) }, Window.SearchBox)
-		InstanceUtility.AddRGBBorder(Window.SearchBox, 1.5, 0.12)
+		local SearchStroke = InstanceUtility.AddGlassRim(Window.SearchBox, 1.35, 0.45, false)
 		InstanceUtility.Icon(Window.SearchBox, "eye", 18, UDim2.new(0, -30, 0.5, -9), HzaydaySettings.Accent)
+		Window.SearchBox.Focused:Connect(function()
+			Motion.Play(SearchStroke, 0.24, { Thickness = 1.85, Transparency = 0.08 })
+			Motion.Play(Window.SearchBox, 0.24, { BackgroundTransparency = 0.88 })
+		end)
+		Window.SearchBox.FocusLost:Connect(function()
+			Motion.Play(SearchStroke, 0.26, { Thickness = 1.35, Transparency = 0.45 })
+			Motion.Play(Window.SearchBox, 0.26, { BackgroundTransparency = 0.93 })
+		end)
 		Window.Results = InstanceUtility.Create("ScrollingFrame", {
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
@@ -674,8 +929,9 @@ local HzaydayLib = (function()
 		SearchUtility.Build(Window, Page)
 	end
 
-	PageUtility.AddInfo = function(Parent: Instance, y: number, Icon: string, Label: string, Value: string)
-		local Card = CardUtility.Create(Parent, UDim2.fromOffset(362, 90), UDim2.fromOffset(558, y))
+	PageUtility.AddInfo = function(Parent: Instance, y: number, Icon: string, Label: string, Value: string, Window: { [string]: any }?)
+		local Card = CardUtility.Create(Parent, UDim2.fromOffset(362, 90), UDim2.fromOffset(558, y), Window)
+		Card.Name = "_StaggerCard"
 		CardUtility.Tile(Card, Icon, UDim2.fromOffset(18, 20))
 		InstanceUtility.Text(Card, Label, 11, HzaydaySettings.Fonts.Bold, HzaydaySettings.AccentBlue, UDim2.fromOffset(86, 22))
 		InstanceUtility.Text(Card, Value, 18, HzaydaySettings.Fonts.Bold, HzaydaySettings.White, UDim2.fromOffset(86, 42))
@@ -690,6 +946,7 @@ local HzaydayLib = (function()
 		local started = Subscription.Started or now
 		local expires = Subscription.Expires or now
 		local used = math.clamp((now - started) / math.max(1, expires - started), 0, 1)
+		Window.SubUsed = used
 		InstanceUtility.Text(Page, "O W N E R", 12, Fonts.Bold, HzaydaySettings.Accent, UDim2.fromOffset(562, 140))
 		local Head = InstanceUtility.Create("Frame", {
 			BackgroundTransparency = 1,
@@ -705,7 +962,7 @@ local HzaydayLib = (function()
 			BackgroundColor3 = Color3.new(1, 1, 1),
 			BackgroundTransparency = 0.9,
 			FontFace = Fonts.Bold,
-			Text = Config.Version or "v1.0",
+			Text = Config.Version or "v2.0",
 			TextSize = 13,
 			TextColor3 = Color3.fromRGB(220, 220, 226),
 			LayoutOrder = 2,
@@ -718,7 +975,7 @@ local HzaydayLib = (function()
 			Params.Font = Fonts.Heavy
 			Params.Size = 54
 			Params.Width = math.huge
-			local ok, Bounds = pcall(game:GetService("TextService").GetTextBoundsAsync, game:GetService("TextService"), Params)
+			local ok, Bounds = pcall(TextService.GetTextBoundsAsync, TextService, Params)
 			local room = 362 - (if Version.Text ~= "" then #Version.Text * 8 + 40 else 0)
 			if not ok then return end
 			OwnerLabel.TextSize = if Bounds.X <= room then 54 else math.max(22, math.floor(54 * room / Bounds.X))
@@ -728,7 +985,8 @@ local HzaydayLib = (function()
 			task.spawn(FitOwner)
 		end)
 		InstanceUtility.Text(Page, Config.About or "HZAYDAY UI Library", 15, Fonts.Medium, Color3.fromRGB(170, 170, 178), UDim2.fromOffset(562, 226))
-		local Card = CardUtility.Create(Page, UDim2.fromOffset(362, 128), UDim2.fromOffset(558, 270))
+		local Card = CardUtility.Create(Page, UDim2.fromOffset(362, 128), UDim2.fromOffset(558, 270), Window)
+		Card.Name = "_StaggerCard"
 		CardUtility.Tile(Card, "crown", UDim2.fromOffset(18, 20))
 		InstanceUtility.Text(Card, "S U B S C R I P T I O N", 11, Fonts.Bold, HzaydaySettings.AccentBlue, UDim2.fromOffset(86, 20))
 		InstanceUtility.Text(Card, Subscription.Plan or "Free & Keyless", 21, Fonts.Bold, HzaydaySettings.White, UDim2.fromOffset(86, 40))
@@ -753,13 +1011,13 @@ local HzaydayLib = (function()
 			BorderSizePixel = 0,
 		}, Card)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Track)
-		local Fill = InstanceUtility.Create("Frame", {
+		Window.SubFill = InstanceUtility.Create("Frame", {
 			Size = UDim2.fromScale(used, 1),
 			BackgroundColor3 = HzaydaySettings.Accent,
 			BorderSizePixel = 0,
 		}, Track)
-		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Fill)
-		PageUtility.AddInfo(Page, 412, "message-circle", "D I S C O R D", Config.Discord or "discord.gg/hzayday")
+		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Window.SubFill)
+		PageUtility.AddInfo(Page, 412, "message-circle", "D I S C O R D", Config.Discord or "discord.gg/hzayday", Window)
 	end
 
 	SectionUtility.GetColumns = function(Tab: { [string]: any })
@@ -788,16 +1046,24 @@ local HzaydayLib = (function()
 		local Fonts = HzaydaySettings.Fonts
 		Tab.SectionCount = (Tab.SectionCount or 0) + 1
 		local Card = InstanceUtility.Create("Frame", {
+			Name = "_StaggerCard",
 			Size = UDim2.new(1, 0, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundColor3 = HzaydaySettings.Surface,
-			BackgroundTransparency = 0.12,
+			BackgroundTransparency = 0.14,
+			ClipsDescendants = true,
 			LayoutOrder = Tab.SectionCount,
 		}, Columns[(Tab.SectionCount - 1) % 2 + 1])
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 22) }, Card)
 		InstanceUtility.Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, Card)
 		InstanceUtility.Create("UIPadding", { PaddingBottom = UDim.new(0, 10) }, Card)
-		InstanceUtility.AddRGBBorder(Card, 1.5, 0.12)
+		local Stroke = InstanceUtility.AddGlassRim(Card, 1.3, 0.56, false)
+		Card.MouseEnter:Connect(function()
+			Motion.Play(Stroke, 0.24, { Transparency = 0.22 })
+		end)
+		Card.MouseLeave:Connect(function()
+			Motion.Play(Stroke, 0.28, { Transparency = 0.56 })
+		end)
 		local Head = InstanceUtility.Create("Frame", {
 			Size = UDim2.new(1, 0, 0, 80),
 			BackgroundTransparency = 1,
@@ -839,12 +1105,25 @@ local HzaydayLib = (function()
 		local Row = InstanceUtility.Create("TextButton", {
 			Size = UDim2.new(1, 0, 0, h),
 			BackgroundColor3 = HzaydaySettings.Surface,
-			BackgroundTransparency = Tab.Compact and 1 or 0.12,
+			BackgroundTransparency = Tab.Compact and 1 or 0.14,
 			AutoButtonColor = false,
+			ClipsDescendants = true,
 			Text = "",
 		}, Tab.Container)
-		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 20) }, Row)
-		InstanceUtility.AddRGBBorder(Row, 1, Tab.Compact and 0.72 or 0.25)
+		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 18) }, Row)
+		local Stroke = InstanceUtility.AddGlassRim(Row, 1, Tab.Compact and 0.88 or 0.58, false)
+		Row.MouseEnter:Connect(function()
+			if Tab.Compact then
+				Motion.Play(Row, 0.2, { BackgroundTransparency = 0.72 })
+			end
+			Motion.Play(Stroke, 0.2, { Transparency = 0.35 })
+		end)
+		Row.MouseLeave:Connect(function()
+			if Tab.Compact then
+				Motion.Play(Row, 0.24, { BackgroundTransparency = 1 })
+			end
+			Motion.Play(Stroke, 0.24, { Transparency = Tab.Compact and 0.88 or 0.58 })
+		end)
 		InstanceUtility.Text(Row, Name, Tab.Compact and 15 or 17, Tab.Compact and HzaydaySettings.Fonts.Medium or HzaydaySettings.Fonts.Bold, HzaydaySettings.White, UDim2.fromOffset(22, y)).Name = "Title"
 		if Desc then
 			InstanceUtility.Text(Row, Desc, 12, HzaydaySettings.Fonts.Medium, Color3.fromRGB(130, 130, 138), UDim2.fromOffset(22, y + 21))
@@ -881,8 +1160,18 @@ local HzaydayLib = (function()
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Knob)
 		Toggle.Set = function(Value: boolean)
 			Toggle.Value = Value
-			InstanceUtility.Tween(Track, 0.25, { BackgroundColor3 = Value and HzaydaySettings.Accent or Color3.fromRGB(58, 58, 64) })
-			InstanceUtility.Tween(Knob, 0.25, { Position = UDim2.fromOffset(Value and 27 or 3, 3) })
+			Motion.Play(Track, 0.24, { BackgroundColor3 = Value and HzaydaySettings.Accent or Color3.fromRGB(58, 58, 64) })
+			-- Co giãn nhẹ nút gạt khi trượt
+			Motion.Play(Knob, 0.12, { Size = UDim2.fromOffset(28, 22) })
+			Motion.Play(Knob, 0.24, { Position = UDim2.fromOffset(Value and 27 or 3, 3) })
+			task.delay(0.11, function()
+				if Knob and Knob.Parent then
+					Motion.Play(Knob, 0.16, { Size = UDim2.fromOffset(22, 22) })
+				end
+			end)
+			if Value then
+				Glass.Sweep(Row, Tab.Window, 0.45, 0.9)
+			end
 			if Config.Callback then
 				task.spawn(Config.Callback, Value)
 			end
@@ -900,7 +1189,14 @@ local HzaydayLib = (function()
 
 	ControlUtility.AddButton = function(Tab: { [string]: any }, Config: { [string]: any })
 		local Row = ControlUtility.Row(Tab, Config.Name, Config.Desc)
-		InstanceUtility.Icon(Row, "chevron-right", 20, UDim2.new(1, -44, 0.5, -10), HzaydaySettings.Accent)
+		Glass.AttachDetent(Row, Tab.Window, true)
+		local Arrow = InstanceUtility.Icon(Row, "chevron-right", 20, UDim2.new(1, -44, 0.5, -10), HzaydaySettings.Accent)
+		Row.MouseEnter:Connect(function()
+			Motion.Play(Arrow, 0.2, { Position = UDim2.new(1, -38, 0.5, -10) })
+		end)
+		Row.MouseLeave:Connect(function()
+			Motion.Play(Arrow, 0.22, { Position = UDim2.new(1, -44, 0.5, -10) })
+		end)
 		Row.MouseButton1Click:Connect(function()
 			if not Config.Callback then return end
 			task.spawn(Config.Callback)
@@ -924,10 +1220,11 @@ local HzaydayLib = (function()
 		if Input.UserInputType == Enum.UserInputType.Touch then return true end
 	end
 
-	ControlUtility.Drag = function(Target: GuiObject, Move: (number, number) -> ())
+	ControlUtility.Drag = function(Target: GuiObject, Move: (number, number) -> (), OnState: ((boolean) -> ())?)
 		Target.Active = true
 		Target.InputBegan:Connect(function(Input: InputObject)
 			if not ControlUtility.IsPress(Input) then return end
+			if OnState then OnState(true) end
 			local Changed
 			local Ended
 			Move(ControlUtility.GetAlpha(Target, Input.Position))
@@ -937,6 +1234,7 @@ local HzaydayLib = (function()
 			end)
 			Ended = UserInputService.InputEnded:Connect(function(Other: InputObject)
 				if not ControlUtility.IsPress(Other) then return end
+				if OnState then OnState(false) end
 				Changed:Disconnect()
 				Ended:Disconnect()
 			end)
@@ -986,12 +1284,13 @@ local HzaydayLib = (function()
 			BackgroundColor3 = Color3.new(1, 1, 1),
 		}, Track)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Knob)
+		local KnobScale = InstanceUtility.Create("UIScale", { Scale = 1 }, Knob)
 		Slider.Set = function(Value: number)
 			local v = math.clamp(Min + math.floor((Value - Min) / Step + 0.5) * Step, Min, Max)
 			local alpha = (v - Min) / (Max - Min)
 			Label.Text = string.format("%." .. (Config.Decimals or 0) .. "f", v) .. (Config.Suffix or "")
-			InstanceUtility.Tween(Fill, 0.15, { Size = UDim2.fromScale(alpha, 1) })
-			InstanceUtility.Tween(Knob, 0.15, { Position = UDim2.new(alpha, -8, 0.5, -8) })
+			Motion.Play(Fill, 0.14, { Size = UDim2.fromScale(alpha, 1) })
+			Motion.Play(Knob, 0.14, { Position = UDim2.new(alpha, -8, 0.5, -8) })
 			if v == Slider.Value then return end
 			Slider.Value = v
 			if Config.Callback then
@@ -1000,6 +1299,8 @@ local HzaydayLib = (function()
 		end
 		ControlUtility.Drag(Bar, function(x: number)
 			Slider.Set(Min + (Max - Min) * x)
+		end, function(active: boolean)
+			Motion.Play(KnobScale, 0.16, { Scale = active and 1.24 or 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 		end)
 		Slider.Set(Config.Default or Min)
 		Slider.Row = Row
@@ -1052,13 +1353,13 @@ local HzaydayLib = (function()
 			LanguageUtility.Dropdowns[Dropdown] = true
 			for Name, Option in pairs(Dropdown.Options) do
 				local on = Dropdown.Multi and Dropdown.Picked[Name] or Dropdown.Value == Name
-				InstanceUtility.Tween(Option, 0.2, { BackgroundTransparency = on and 0.84 or 1, TextColor3 = on and HzaydaySettings.White or HzaydaySettings.Muted })
+				Motion.Play(Option, 0.2, { BackgroundTransparency = on and 0.84 or 1, TextColor3 = on and HzaydaySettings.White or HzaydaySettings.Muted })
 			end
 		end
 		Dropdown.Toggle = function(Open: boolean)
 			Dropdown.Open = Open
-			InstanceUtility.Tween(Row, 0.4, { Size = UDim2.new(1, 0, 0, Open and top + math.min(#Values, 6) * 36 + 8 or top) })
-			InstanceUtility.Tween(Arrow, 0.4, { Rotation = Open and 270 or 90 })
+			Motion.Play(Row, 0.36, { Size = UDim2.new(1, 0, 0, Open and top + math.min(#Values, 6) * 36 + 8 or top) })
+			Motion.Play(Arrow, 0.34, { Rotation = Open and 270 or 90 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 		end
 		Dropdown.Set = function(Value: any)
 			if Dropdown.Multi then
@@ -1167,7 +1468,7 @@ local HzaydayLib = (function()
 		}, Row)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 10) }, Box)
 		InstanceUtility.Create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, Box)
-		local Stroke = InstanceUtility.AddRGBBorder(Box, 1.2, 0.35)
+		local Stroke = InstanceUtility.AddGlassRim(Box, 1.2, 0.45, false)
 		Input.Set = function(Value: string)
 			Input.Value = Value
 			Box.Text = Value
@@ -1179,10 +1480,12 @@ local HzaydayLib = (function()
 			Box.PlaceholderText = Text
 		end
 		Box.Focused:Connect(function()
-			InstanceUtility.Tween(Stroke, 0.2, { Transparency = 0.02 })
+			Motion.Play(Stroke, 0.22, { Thickness = 1.7, Transparency = 0.06 })
+			Motion.Play(Box, 0.22, { BackgroundTransparency = 0.88 })
 		end)
 		Box.FocusLost:Connect(function(enterPressed: boolean)
-			InstanceUtility.Tween(Stroke, 0.2, { Transparency = 0.35 })
+			Motion.Play(Stroke, 0.24, { Thickness = 1.2, Transparency = 0.45 })
+			Motion.Play(Box, 0.24, { BackgroundTransparency = 0.93 })
 			if Config.Numeric and not tonumber(Box.Text) then
 				Box.Text = Input.Value
 				return
@@ -1253,10 +1556,10 @@ local HzaydayLib = (function()
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Mark)
 		Picker.Refresh = function()
 			Picker.Value = Color3.fromHSV(h, s, v)
-			Swatch.BackgroundColor3 = Picker.Value
+			Motion.Play(Swatch, 0.14, { BackgroundColor3 = Picker.Value })
 			Square.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
-			Dot.Position = UDim2.fromScale(s, 1 - v)
-			Mark.Position = UDim2.fromScale(0.5, h)
+			Motion.Play(Dot, 0.09, { Position = UDim2.fromScale(s, 1 - v) })
+			Motion.Play(Mark, 0.09, { Position = UDim2.fromScale(0.5, h) })
 			if Config.Callback then
 				task.spawn(Config.Callback, Picker.Value)
 			end
@@ -1276,7 +1579,7 @@ local HzaydayLib = (function()
 		end)
 		Picker.Toggle = function(Open: boolean)
 			Picker.Open = Open
-			InstanceUtility.Tween(Row, 0.4, { Size = UDim2.new(1, 0, 0, Open and top + 144 or top) })
+			Motion.Play(Row, 0.36, { Size = UDim2.new(1, 0, 0, Open and top + 144 or top) })
 		end
 		ControlUtility.Head(Row, top).MouseButton1Click:Connect(function()
 			Picker.Toggle(not Picker.Open)
@@ -1314,10 +1617,12 @@ local HzaydayLib = (function()
 		}, Row)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 8) }, Pill)
 		InstanceUtility.Create("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, Pill)
+		local PillStroke = InstanceUtility.AddGlassRim(Pill, 1, 0.65, false)
 		Keybind.Set = function(Value: Enum.KeyCode?)
 			Keybind.Value = Value
 			Keybind.Listening = false
 			Pill.Text = Value and Value.Name or "None"
+			Motion.Play(PillStroke, 0.22, { Transparency = 0.65 })
 		end
 		Keybind.Press = function(Input: InputObject, Processed: boolean)
 			if Input.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -1328,11 +1633,13 @@ local HzaydayLib = (function()
 			if Processed then return end
 			if Input.KeyCode ~= Keybind.Value then return end
 			if not Config.Callback then return end
+			Glass.Sweep(Row, Tab.Window, 0.4, 0.9)
 			task.spawn(Config.Callback)
 		end
 		Row.MouseButton1Click:Connect(function()
 			Keybind.Listening = true
 			Pill.Text = "..."
+			Motion.Play(PillStroke, 0.22, { Transparency = 0.08 })
 		end)
 		table.insert(Tab.Window.Connections, UserInputService.InputBegan:Connect(Keybind.Press))
 		Keybind.Set(Config.Default)
@@ -1363,7 +1670,14 @@ local HzaydayLib = (function()
 			InstanceUtility.Slide(Other.Container, { Position = UDim2.new(Other.Slot, 0, 0, Other == SubTab and 0 or HzaydaySettings.SlideDrop) })
 		end
 		for _, Other in ipairs(Tab.SubTabs) do
-			InstanceUtility.Tween(Other.Pill, 0.25, { BackgroundTransparency = Other == SubTab and 0 or 0.9, BackgroundColor3 = Other == SubTab and HzaydaySettings.Accent or Color3.new(1, 1, 1) })
+			local active = Other == SubTab
+			Motion.Play(Other.Pill, 0.26, {
+				BackgroundTransparency = active and 0 or 0.9,
+				BackgroundColor3 = active and HzaydaySettings.Accent or Color3.new(1, 1, 1),
+			})
+			if active then
+				Glass.Sweep(Other.Pill, Tab.Window, 0.48, 0.84)
+			end
 		end
 	end
 
@@ -1374,6 +1688,7 @@ local HzaydayLib = (function()
 			BackgroundColor3 = Color3.new(1, 1, 1),
 			BackgroundTransparency = 0.9,
 			AutoButtonColor = false,
+			ClipsDescendants = true,
 			FontFace = HzaydaySettings.Fonts.Bold,
 			Text = Name,
 			TextSize = 15,
@@ -1381,6 +1696,7 @@ local HzaydayLib = (function()
 		}, Tab.Pills)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Pill)
 		InstanceUtility.Create("UIPadding", { PaddingLeft = UDim.new(0, 22), PaddingRight = UDim.new(0, 22) }, Pill)
+		Glass.AttachDetent(Pill, Tab.Window, false)
 		local SubTab = {
 			Window = Tab.Window,
 			Parent = Tab,
@@ -1411,7 +1727,8 @@ local HzaydayLib = (function()
 	end
 
 	TabUtility.AddCard = function(Window: { [string]: any }, Tab: { [string]: any }, Parent: Instance, Wide: boolean)
-		local Card = CardUtility.Create(Parent, Wide and UDim2.fromOffset(284, 102) or UDim2.fromOffset(211, 96), UDim2.new())
+		local Card = CardUtility.Create(Parent, Wide and UDim2.fromOffset(284, 102) or UDim2.fromOffset(211, 96), UDim2.new(), Window)
+		Card.Name = "_StaggerCard"
 		local Fonts = HzaydaySettings.Fonts
 		Card.LayoutOrder = Tab.Index
 		if Wide then
@@ -1475,7 +1792,15 @@ local HzaydayLib = (function()
 			Text = "",
 		}, Page)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Back)
-		InstanceUtility.Icon(Back, "arrow-left", 22, UDim2.fromOffset(11, 11), HzaydaySettings.White)
+		InstanceUtility.AddGlassRim(Back, 1, 0.58, false)
+		Glass.AttachDetent(Back, Window, true)
+		local BackIcon = InstanceUtility.Icon(Back, "arrow-left", 22, UDim2.fromOffset(11, 11), HzaydaySettings.White)
+		Back.MouseEnter:Connect(function()
+			Motion.Play(BackIcon, 0.2, { Position = UDim2.fromOffset(8, 11) })
+		end)
+		Back.MouseLeave:Connect(function()
+			Motion.Play(BackIcon, 0.2, { Position = UDim2.fromOffset(11, 11) })
+		end)
 		InstanceUtility.Text(Page, "P A G E   /   " .. Tab.Name, 11, Fonts.Bold, HzaydaySettings.Accent, UDim2.fromOffset(102, 132))
 		InstanceUtility.Text(Page, Tab.Name, 32, Fonts.Heavy, HzaydaySettings.White, UDim2.fromOffset(100, 146))
 		Tab.Pills = InstanceUtility.Create("Frame", {
@@ -1495,6 +1820,7 @@ local HzaydayLib = (function()
 			Visible = false,
 		}, Page)
 		Tab.Slides = InstanceUtility.Create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, Tab.Clip)
+		Glass.AddEdgeFeathers(Tab.Clip, HzaydaySettings.Black, 18, 6)
 		Page.Visible = false
 		Back.MouseButton1Click:Connect(function()
 			PageUtility.Show(Window, "Page")
@@ -1520,15 +1846,18 @@ local HzaydayLib = (function()
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 56) }, Shade)
 		local Card = InstanceUtility.Create("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 1.5),
+			Position = UDim2.fromScale(0.5, 0.58),
 			Size = UDim2.fromOffset(460, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundColor3 = HzaydaySettings.Surface,
+			BackgroundTransparency = 0.06,
+			ClipsDescendants = true,
 		}, Shade)
+		local CardScale = InstanceUtility.Create("UIScale", { Scale = 0.92 }, Card)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 26) }, Card)
 		InstanceUtility.Create("UIListLayout", { Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder }, Card)
 		InstanceUtility.Create("UIPadding", { PaddingLeft = UDim.new(0, 28), PaddingRight = UDim.new(0, 28), PaddingTop = UDim.new(0, 26), PaddingBottom = UDim.new(0, 24) }, Card)
-		InstanceUtility.AddRGBBorder(Card, 1.8, 0.06)
+		InstanceUtility.AddGlassRim(Card, 1.6, 0.22, false)
 		local title = Config.Title or "HZAYDAY"
 		InstanceUtility.Text(Card, if string.find(title, "[\128-\255]") then title else string.upper(title), 22, Fonts.Heavy, HzaydaySettings.White, UDim2.new())
 		local Content = InstanceUtility.Text(Card, Config.Content or "", 15, Fonts.Medium, HzaydaySettings.Muted, UDim2.new())
@@ -1548,10 +1877,18 @@ local HzaydayLib = (function()
 			Padding = UDim.new(0, 10),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}, Buttons)
+		-- Depth Focus: lùi nhẹ nền sau khi mở Dialog
+		if Window.LayoutScale then
+			Motion.Play(Window.LayoutScale, 0.34, { Scale = 0.972 })
+		end
 		Dialog.Close = function()
-			InstanceUtility.Slide(Card, { Position = UDim2.fromScale(0.5, 1.5) })
-			InstanceUtility.Tween(Shade, 0.5, { BackgroundTransparency = 1 })
-			task.delay(0.6, Shade.Destroy, Shade)
+			if Window.LayoutScale then
+				Motion.Play(Window.LayoutScale, 0.32, { Scale = 1 })
+			end
+			Motion.Play(CardScale, 0.24, { Scale = 0.92 })
+			Motion.Play(Card, 0.24, { Position = UDim2.fromScale(0.5, 0.58) })
+			Motion.Play(Shade, 0.28, { BackgroundTransparency = 1 })
+			task.delay(0.3, Shade.Destroy, Shade)
 		end
 		for Order, Info in ipairs(Config.Buttons or { { Name = "OK", Primary = true } }) do
 			local Button = InstanceUtility.Create("TextButton", {
@@ -1560,6 +1897,7 @@ local HzaydayLib = (function()
 				BackgroundColor3 = Info.Primary and HzaydaySettings.Accent or Color3.new(1, 1, 1),
 				BackgroundTransparency = Info.Primary and 0 or 0.9,
 				AutoButtonColor = false,
+				ClipsDescendants = true,
 				FontFace = Fonts.Bold,
 				Text = Info.Name,
 				TextSize = 15,
@@ -1568,6 +1906,7 @@ local HzaydayLib = (function()
 			}, Buttons)
 			InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Button)
 			InstanceUtility.Create("UIPadding", { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 24) }, Button)
+			Glass.AttachDetent(Button, Window, true)
 			Button.MouseButton1Click:Connect(function()
 				Dialog.Close()
 				if Info.Callback then
@@ -1575,34 +1914,58 @@ local HzaydayLib = (function()
 				end
 			end)
 		end
-		InstanceUtility.Tween(Shade, 0.5, { BackgroundTransparency = 0.3 })
-		InstanceUtility.Slide(Card, { Position = UDim2.fromScale(0.5, 0.5) })
+		Motion.Play(Shade, 0.32, { BackgroundTransparency = 0.34 })
+		Motion.Play(Card, 0.36, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		Motion.Play(CardScale, 0.36, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		Glass.Sweep(Card, Window, 0.65, 0.86)
 		return Dialog
 	end
 
 	WindowUtility.Notify = function(Window: { [string]: any }, Config: { [string]: any })
+		local duration = Config.Time or 4
 		local Slot = InstanceUtility.Create("Frame", {
-			Size = UDim2.new(1, 0, 0, 82),
+			Size = UDim2.new(1, 0, 0, 84),
 			BackgroundTransparency = 1,
 		}, Window.Toasts)
 		local Card = InstanceUtility.Create("Frame", {
 			Size = UDim2.fromScale(1, 1),
-			Position = UDim2.fromScale(1.3, 0),
+			Position = UDim2.fromScale(1.25, 0),
 			BackgroundColor3 = HzaydaySettings.Surface,
+			BackgroundTransparency = 0.08,
+			ClipsDescendants = true,
 		}, Slot)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 20) }, Card)
-		InstanceUtility.AddRGBBorder(Card, 1.6, 0.06)
-		InstanceUtility.Text(Card, string.upper(Config.Title or "HZAYDAY"), 16, HzaydaySettings.Fonts.Heavy, HzaydaySettings.White, UDim2.fromOffset(20, 16))
-		local Content = InstanceUtility.Text(Card, Config.Content or "", 13, HzaydaySettings.Fonts.Medium, HzaydaySettings.Muted, UDim2.fromOffset(20, 40))
+		InstanceUtility.AddGlassRim(Card, 1.4, 0.28, false)
+		InstanceUtility.Text(Card, string.upper(Config.Title or "HZAYDAY"), 16, HzaydaySettings.Fonts.Heavy, HzaydaySettings.White, UDim2.fromOffset(20, 14))
+		local Content = InstanceUtility.Text(Card, Config.Content or "", 13, HzaydaySettings.Fonts.Medium, HzaydaySettings.Muted, UDim2.fromOffset(20, 38))
 		Content.AutomaticSize = Enum.AutomaticSize.None
-		Content.Size = UDim2.new(1, -40, 0, 32)
+		Content.Size = UDim2.new(1, -40, 0, 30)
 		Content.TextWrapped = true
 		Content.TextYAlignment = Enum.TextYAlignment.Top
 		Content.TextTruncate = Enum.TextTruncate.AtEnd
-		InstanceUtility.Slide(Card, { Position = UDim2.new() })
-		task.delay(Config.Time or 4, function()
-			InstanceUtility.Slide(Card, { Position = UDim2.fromScale(1.3, 0) })
-			task.delay(0.8, Slot.Destroy, Slot)
+		-- Thanh tiến trình thời gian mảnh ở đáy card
+		local BarTrack = InstanceUtility.Create("Frame", {
+			AnchorPoint = Vector2.new(0, 1),
+			Position = UDim2.new(0, 16, 1, -8),
+			Size = UDim2.new(1, -32, 0, 2),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0.88,
+			BorderSizePixel = 0,
+		}, Card)
+		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, BarTrack)
+		local BarFill = InstanceUtility.Create("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = HzaydaySettings.Accent,
+			BorderSizePixel = 0,
+		}, BarTrack)
+		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, BarFill)
+
+		Motion.Play(Card, 0.42, { Position = UDim2.new() }, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+		Glass.Sweep(Card, Window, 0.62, 0.85)
+		TweenService:Create(BarFill, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = UDim2.fromScale(0, 1) }):Play()
+		task.delay(duration, function()
+			Motion.Play(Card, 0.36, { Position = UDim2.fromScale(1.25, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+			task.delay(0.4, Slot.Destroy, Slot)
 		end)
 	end
 
@@ -1649,7 +2012,10 @@ local HzaydayLib = (function()
 	end
 
 	WindowUtility.SetOpen = function(Window: { [string]: any }, Open: boolean)
+		Window.OpenToken = (Window.OpenToken or 0) + 1
+		local token = Window.OpenToken
 		Window.Open = Open
+
 		if not Window.Home then
 			Window.Home = Window.Main.Position
 		elseif not Open and not Window.Sliding then
@@ -1658,19 +2024,48 @@ local HzaydayLib = (function()
 		if Window.ToggleButton then
 			Window.ToggleButton.Visible = true
 		end
+
+		local targetScale = Window.BaseScale or HzaydaySettings.Scale
 		Window.Main.Visible = true
-		local Tween = TweenService:Create(Window.Main, TweenInfo.new(0.45, Enum.EasingStyle.Back, Open and Enum.EasingDirection.Out or Enum.EasingDirection.In), {
-			Position = Open and Window.Home or Window.Home + UDim2.fromScale(0, 1.2),
-		})
 		Window.Sliding = true
-		Tween.Completed:Connect(function()
-			Window.Sliding = false
-			if Window.Open then return end
-			Window.Main.Visible = false
-		end)
-		Tween:Play()
+
+		if Open then
+			Window.Scale.Scale = targetScale * 0.93
+			Window.Main.Position = Window.Home + UDim2.fromOffset(0, 14)
+			local twPos = Motion.Play(Window.Main, HzaydaySettings.Motion.Open, { Position = Window.Home }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			Motion.Play(Window.Scale, HzaydaySettings.Motion.Open, { Scale = targetScale }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			if Window.TopBar then
+				Window.TopBar.Position = UDim2.fromOffset(0, -14)
+				Motion.Play(Window.TopBar, 0.34, { Position = UDim2.new() }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			end
+			Glass.Sweep(Window.Main, Window, 0.58, 0.88)
+			if twPos then
+				twPos.Completed:Connect(function()
+					if Window.OpenToken ~= token then return end
+					Window.Sliding = false
+				end)
+			else
+				Window.Sliding = false
+			end
+		else
+			local twPos = Motion.Play(Window.Main, HzaydaySettings.Motion.Close, { Position = Window.Home + UDim2.fromOffset(0, 18) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+			Motion.Play(Window.Scale, HzaydaySettings.Motion.Close, { Scale = targetScale * 0.92 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+			if twPos then
+				twPos.Completed:Connect(function()
+					if Window.OpenToken ~= token then return end
+					Window.Sliding = false
+					if not Window.Open then
+						Window.Main.Visible = false
+					end
+				end)
+			else
+				Window.Sliding = false
+				Window.Main.Visible = false
+			end
+		end
+
 		if Window.ToggleStroke then
-			InstanceUtility.Tween(Window.ToggleStroke, 0.3, { Transparency = Open and 0.2 or 0.6 })
+			Motion.Play(Window.ToggleStroke, 0.3, { Transparency = Open and 0.12 or 0.52 })
 		end
 	end
 
@@ -1686,7 +2081,7 @@ local HzaydayLib = (function()
 			ZIndex = 10,
 		}, Window.Gui)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Button)
-		Window.ToggleStroke = InstanceUtility.AddRGBBorder(Button, 2.2, 0.05)
+		Window.ToggleStroke = InstanceUtility.AddGlassRim(Button, 2.0, 0.12, true)
 		InstanceUtility.Create("ImageLabel", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
@@ -1704,7 +2099,7 @@ local HzaydayLib = (function()
 			origin = Input.Position
 			start = Button.Position
 			moved = false
-			InstanceUtility.Tween(Scale, 0.15, { Scale = 0.9 })
+			Motion.Play(Scale, 0.12, { Scale = 0.9 })
 		end)
 		table.insert(Window.Connections, UserInputService.InputChanged:Connect(function(Input: InputObject)
 			if not origin then return end
@@ -1720,7 +2115,7 @@ local HzaydayLib = (function()
 			if not origin then return end
 			if Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch then return end
 			origin = nil
-			InstanceUtility.Tween(Scale, 0.2, { Scale = 1 })
+			Motion.Play(Scale, 0.2, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 			if moved then return end
 			WindowUtility.SetOpen(Window, not Window.Open)
 		end))
@@ -1730,16 +2125,29 @@ local HzaydayLib = (function()
 	WindowUtility.Fit = function(Window: { [string]: any })
 		local Viewport = workspace.CurrentCamera.ViewportSize
 		local Size = HzaydaySettings.Size
-		Window.Scale.Scale = math.min(HzaydaySettings.Scale, (Viewport.X - 24) / Size.X, (Viewport.Y - 24) / Size.Y)
+		local s = math.min(HzaydaySettings.Scale, (Viewport.X - 24) / Size.X, (Viewport.Y - 24) / Size.Y)
+		Window.BaseScale = s
+		if not Window.Sliding and Window.Open then
+			Window.Scale.Scale = s
+		end
 	end
 
 	WindowUtility.MovePill = function(Window: { [string]: any }, Name: string)
 		local Button = Window.NavButtons[Name]
-		local s = Window.Scale.Scale
-		InstanceUtility.Tween(Window.NavPill, 0.55, {
-			Position = UDim2.fromOffset((Button.AbsolutePosition.X - Window.NavList.AbsolutePosition.X) / s, 0),
-			Size = UDim2.fromOffset(Button.AbsoluteSize.X / s, 40),
-		})
+		if not Button then return end
+		local s = Window.BaseScale or Window.Scale.Scale
+		local targetX = (Button.AbsolutePosition.X - Window.NavList.AbsolutePosition.X) / math.max(0.1, s)
+		local targetW = Button.AbsoluteSize.X / math.max(0.1, s)
+		-- Magnetic Rail stretch nhẹ khi di chuyển
+		local curX = Window.NavPill.Position.X.Offset
+		local stretch = math.min(18, math.abs(targetX - curX) * 0.14)
+		Motion.Play(Window.NavPill, 0.18, { Size = UDim2.fromOffset(targetW + stretch, 40) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		Motion.Play(Window.NavPill, 0.42, { Position = UDim2.fromOffset(targetX, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		task.delay(0.16, function()
+			if Window.NavPill and Window.NavPill.Parent then
+				Motion.Play(Window.NavPill, 0.26, { Size = UDim2.fromOffset(targetW, 40) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			end
+		end)
 	end
 
 	WindowUtility.BuildTop = function(Window: { [string]: any }, Config: { [string]: any })
@@ -1750,6 +2158,7 @@ local HzaydayLib = (function()
 			BackgroundTransparency = 1,
 			ZIndex = 6,
 		}, Window.Main)
+		Window.TopBar = Top
 		InstanceUtility.Create("ImageLabel", {
 			BackgroundTransparency = 1,
 			Size = UDim2.fromOffset(64, 64),
@@ -1767,11 +2176,12 @@ local HzaydayLib = (function()
 			AutomaticSize = Enum.AutomaticSize.X,
 		}, Top)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Nav)
-		InstanceUtility.AddRGBBorder(Nav, 1.4, 0.18)
+		InstanceUtility.AddGlassRim(Nav, 1.3, 0.36, false)
 		InstanceUtility.Create("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, Nav)
 		Window.NavPill = InstanceUtility.Create("Frame", {
 			Size = UDim2.fromOffset(0, 40),
 			BackgroundColor3 = HzaydaySettings.Accent,
+			ClipsDescendants = true,
 		}, Nav)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(1, 0) }, Window.NavPill)
 		Window.NavList = InstanceUtility.Create("Frame", {
@@ -1796,6 +2206,7 @@ local HzaydayLib = (function()
 			InstanceUtility.Create("UIPadding", { PaddingLeft = UDim.new(0, 22), PaddingRight = UDim.new(0, 22) }, Button)
 			Button.MouseButton1Click:Connect(function()
 				PageUtility.Show(Window, Name)
+				Glass.Sweep(Window.NavPill, Window, 0.45, 0.84)
 			end)
 			Window.NavButtons[Name] = Button
 		end
@@ -1839,7 +2250,7 @@ local HzaydayLib = (function()
 			Text = Config.GhostText or "HZAYDAY",
 			TextSize = 96,
 			TextColor3 = Color3.fromRGB(255, 210, 215),
-			TextTransparency = 0.74,
+			TextTransparency = 0.78,
 			ZIndex = 2,
 		}, Main)
 		InstanceUtility.Create("UIScale", { Scale = 3.2 }, Window.Ghost)
@@ -1858,11 +2269,13 @@ local HzaydayLib = (function()
 			Position = UDim2.new(0.73, 0, 0.54, 0),
 			Size = UDim2.fromOffset(420, 420),
 			ScaleType = Enum.ScaleType.Fit,
+			ClipsDescendants = true,
 			ImageTransparency = 1,
 			ZIndex = 3,
 		}, Window.Viewport)
+		Window.AnimeScale = InstanceUtility.Create("UIScale", { Scale = 1 }, Window.AnimeImage)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 26) }, Window.AnimeImage)
-		InstanceUtility.AddRGBBorder(Window.AnimeImage, 1.8, 0.15)
+		InstanceUtility.AddGlassRim(Window.AnimeImage, 1.6, 0.25, true)
 
 		Window.Dim = InstanceUtility.Create("Frame", {
 			Size = UDim2.fromScale(1, 1),
@@ -1933,13 +2346,13 @@ local HzaydayLib = (function()
 		if On and not Window.SetupBlur then
 			Window.SetupBlur = Instance.new("BlurEffect")
 			Window.SetupBlur.Size = 0
-			Window.SetupBlur.Parent = game:GetService("Lighting")
-			TweenService:Create(Window.SetupBlur, TweenInfo.new(0.5), { Size = 14 }):Play()
+			Window.SetupBlur.Parent = Lighting
+			TweenService:Create(Window.SetupBlur, TweenInfo.new(0.45), { Size = 14 }):Play()
 		elseif not On and Window.SetupBlur then
 			local Blur = Window.SetupBlur
 			Window.SetupBlur = nil
-			TweenService:Create(Blur, TweenInfo.new(0.6), { Size = 0 }):Play()
-			task.delay(0.7, Blur.Destroy, Blur)
+			TweenService:Create(Blur, TweenInfo.new(0.5), { Size = 0 }):Play()
+			task.delay(0.6, Blur.Destroy, Blur)
 		end
 	end
 
@@ -1975,8 +2388,8 @@ local HzaydayLib = (function()
 		WindowUtility.Dialog(Window, {
 			Title = if isVietnamese then "THIẾT BỊ CỦA BẠN" else "YOUR DEVICE",
 			Content = if isVietnamese
-				then "Máy mạnh: có hình ảnh nền giao diện động, rất đẹp.\nMáy yếu / điện thoại: bỏ hình ảnh nền, thay bằng banner nhẹ.\nĐổi lại được trong Settings."
-				else "Strong PC: animated visual stage sits behind the interface.\nWeak PC / phone: no stage visuals, a light banner instead.\nYou can change this later in Settings.",
+				then "Máy mạnh: đầy đủ hiệu ứng kính & chuyển động nền động.\nMáy yếu / điện thoại: tối ưu nhẹ, thay bằng banner tĩnh.\nĐổi lại được trong Settings."
+				else "Strong PC: full glass sweeps & animated stage visuals.\nWeak PC / phone: lightweight mode with clean banner.\nYou can change this later in Settings.",
 			Buttons = {
 				{ Name = if isVietnamese then "Máy Yếu" else "Weak", Callback = function()
 					DeviceUtility.Apply(Window, "Weak")
@@ -1995,8 +2408,8 @@ local HzaydayLib = (function()
 			Window.AnimeImage.ImageTransparency = 1
 		end
 		Window.Main.BackgroundColor3 = Color3.new(0, 0, 0)
-		Window.Layout.Position = UDim2.fromScale(0, 1)
-		Window.Main.Top.Position = UDim2.fromOffset(0, -120)
+		Window.Layout.Position = UDim2.fromScale(0, 0.08)
+		Window.Main.Top.Position = UDim2.fromOffset(0, -64)
 		Window.Ghost.TextTransparency = 1
 		Window.GlowImage.ImageTransparency = 1
 		Window.Topo.ImageTransparency = 1
@@ -2014,7 +2427,7 @@ local HzaydayLib = (function()
 		}, Window.Main)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 56) }, Cover)
 		TweenService:Create(Cover, TweenInfo.new(HzaydaySettings.IntroWipe, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
-			Size = UDim2.fromScale(0.17, 1),
+			Size = UDim2.fromScale(0.14, 1),
 		}):Play()
 		task.delay(HzaydaySettings.IntroWipe, function()
 			TweenService:Create(Cover, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
@@ -2027,10 +2440,11 @@ local HzaydayLib = (function()
 	IntroUtility.Finish = function(Window: { [string]: any })
 		InstanceUtility.Slide(Window.Layout, { Position = UDim2.fromScale(-PageUtility.GetSlot(Window.Current), 0) })
 		InstanceUtility.Slide(Window.Main.Top, { Position = UDim2.new() })
-		InstanceUtility.Tween(Window.Main, 1.2, { BackgroundColor3 = HzaydaySettings.Black })
-		InstanceUtility.Tween(Window.Ghost, 1.2, { TextTransparency = 0.74 })
-		InstanceUtility.Tween(Window.GlowImage, 1.2, { ImageTransparency = 0.35 })
-		InstanceUtility.Tween(Window.Topo, 1.2, { ImageTransparency = 0.8 })
+		Motion.Play(Window.Main, 0.85, { BackgroundColor3 = HzaydaySettings.Black })
+		Motion.Play(Window.Ghost, 0.9, { TextTransparency = 0.78 })
+		Motion.Play(Window.GlowImage, 0.9, { ImageTransparency = 0.35 })
+		Motion.Play(Window.Topo, 0.95, { ImageTransparency = 0.82 })
+		Glass.Sweep(Window.Main, Window, 0.82, 0.88)
 	end
 
 	IntroUtility.Play = function(Window: { [string]: any })
@@ -2046,8 +2460,8 @@ local HzaydayLib = (function()
 		for _, Cover in ipairs(Covers) do
 			Cover:Destroy()
 		end
-		InstanceUtility.Tween(Window.AnimeImage, HzaydaySettings.IntroReveal, { ImageTransparency = 0 })
-		task.wait(HzaydaySettings.IntroReveal * 0.7)
+		Motion.Play(Window.AnimeImage, HzaydaySettings.IntroReveal, { ImageTransparency = 0 })
+		task.wait(HzaydaySettings.IntroReveal * 0.55)
 		IntroUtility.Finish(Window)
 	end
 
@@ -2070,7 +2484,7 @@ local HzaydayLib = (function()
 			Goal = HzaydaySettings.Poses.Home,
 			CustomImages = Config.CustomImages,
 			ImageFolder = Config.ImageFolder,
-			ImageInterval = Config.ImageInterval or 4,
+			ImageInterval = Config.ImageInterval or 4.5,
 			Dictionary = Config.Dictionary,
 			Language = Config.Language,
 			AddTab = WindowUtility.AddTab,
@@ -2099,14 +2513,15 @@ local HzaydayLib = (function()
 			ClipsDescendants = true,
 		}, Window.Gui)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 56) }, Window.Main)
-		InstanceUtility.AddRGBBorder(Window.Main, 2.4, 0.05)
+		InstanceUtility.AddGlassRim(Window.Main, 2.0, 0.14, true)
 		Window.Scale = InstanceUtility.Create("UIScale", { Scale = HzaydaySettings.Scale }, Window.Main)
 		WindowUtility.Fit(Window)
 		table.insert(Window.Connections, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
 			WindowUtility.Fit(Window)
 		end))
 		Window.Topo = InstanceUtility.Create("ImageLabel", {
-			Size = UDim2.fromScale(1, 1),
+			Size = UDim2.new(1, 40, 1, 20),
+			Position = UDim2.fromOffset(-20, -10),
 			BackgroundTransparency = 1,
 			Image = HzaydaySettings.Topo,
 			ImageColor3 = Color3.fromRGB(145, 210, 255),
@@ -2115,6 +2530,7 @@ local HzaydayLib = (function()
 		}, Window.Main)
 		WindowUtility.BuildStage(Window, Config)
 		Window.Layout = InstanceUtility.Create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 5 }, Window.Main)
+		Window.LayoutScale = InstanceUtility.Create("UIScale", { Scale = 1 }, Window.Layout)
 		PageUtility.BuildHome(Window, Config)
 		PageUtility.BuildPage(Window)
 		PageUtility.BuildAbout(Window, Config)
@@ -2126,16 +2542,24 @@ local HzaydayLib = (function()
 		IntroUtility.Prepare(Window)
 		task.defer(DeviceUtility.Ask, Window, Config, device)
 
-		local rgbAngle = 0
+		local rimAngle = 0
+		local clockT = 0
 		Window.Step = RunService.Heartbeat:Connect(function(dt: number)
+			if not Window.Open then return end
 			CameraUtility.Step(Window, dt)
-			rgbAngle = (rgbAngle + dt * 95) % 360
-			for Grad in pairs(RGBGradients) do
+			clockT += dt
+			-- Slow Rim Sheen (nhịp chậm, sang trọng, không quay loạn)
+			rimAngle = (rimAngle + dt * 28) % 360
+			for Grad in pairs(RimGradients) do
 				if Grad and Grad.Parent then
-					Grad.Rotation = rgbAngle
+					Grad.Rotation = rimAngle
 				else
-					RGBGradients[Grad] = nil
+					RimGradients[Grad] = nil
 				end
+			end
+			-- Ambient Glow Breath khi ở Strong mode
+			if not Window.Lite and Window.GlowImage and Window.Current == "Home" then
+				Window.GlowImage.ImageTransparency = 0.34 + math.sin(clockT * 1.15) * 0.045
 			end
 		end)
 
