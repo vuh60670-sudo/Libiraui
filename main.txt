@@ -1,16 +1,13 @@
--- ===== LOADER LỌC KÝ TỰ ẨN (DÁN LÊN ĐẦU SCRIPT) =====
-local function LoadCleanScript(url: string)
-	local sep = url:find("?", 1, true) and "&" or "?"
-	local fullUrl = url .. sep .. "t=" .. tostring(os.time())
+-- ===== BỌC SCRIPT ĐỂ LỌC KÝ TỰ ẨN (KHÔNG CẦN URL) =====
+local rawScript = [==[
+-- DÁN TOÀN BỘ NỘI DUNG main.txt CỦA BẠN VÀO ĐÂY
+-- (Giữa [==[ và ]==])
 
-	local ok, body = pcall(game.HttpGet, game, fullUrl)
-	if not ok or type(body) ~= "string" or #body < 10 then
-		warn("[HZAYDAY HUB] Không tải được script từ GitHub:", url)
-		return nil
-	end
+]==]
 
-	-- Xóa BOM, Zero-Width Space (U+200B), ZWNJ, ZWJ, Non-Breaking Space...
-	body = body
+local function RunCleanCode(code: string)
+	-- Xóa toàn bộ ký tự ẩn gây lỗi parse trong Lua
+	code = code
 		:gsub("\239\187\191", "")   -- UTF-8 BOM (U+FEFF)
 		:gsub("\226\128\139", "")   -- Zero-Width Space (U+200B)
 		:gsub("\226\128\140", "")   -- Zero-Width Non-Joiner (U+200C)
@@ -18,22 +15,25 @@ local function LoadCleanScript(url: string)
 		:gsub("\226\128\168", "\n") -- Line Separator (U+2028)
 		:gsub("\226\128\169", "\n") -- Paragraph Separator (U+2029)
 		:gsub("\194\160", " ")      -- Non-breaking space (U+00A0)
-		:gsub("\r\n", "\n")         -- Chuẩn hóa xuống dòng Windows -> Unix
+		:gsub("\r\n", "\n")         -- Chuẩn hóa xuống dòng
 
-	local fn, err = loadstring(body)
+	local fn, err = loadstring(code)
 	if not fn then
 		warn("[HZAYDAY HUB] Parse error:", err)
 		return nil
 	end
 
-	local okRun, result = pcall(fn)
-	if not okRun then
+	local ok, result = pcall(fn)
+	if not ok then
 		warn("[HZAYDAY HUB] Runtime error:", result)
 		return nil
 	end
-
 	return result
 end
+
+return RunCleanCode(rawScript)
+-- ======================================================
+
 -- HZAYDAY UI LIBRARY (Apple Liquid Glass 3D & Spatial Motion Edition - Overflow & Empty-Card Fixed)
 -- Fixes:
 -- 1. Removed child Frame injection inside AutomaticSize.Y Section cards & Control rows (eliminates giant empty black sections & missing controls).
