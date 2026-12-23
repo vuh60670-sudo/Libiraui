@@ -5,6 +5,7 @@
 -- 3. Balanced 3-column Page Grid (278px cells) so right-edge tab cards never clip out of bounds.
 -- 4. Kept horizontal ScrollingFrame for SubTabs & layout-safe UIScale tactile detent.
 -- 5. Replaced VideoFrame/MP4 with workspace-cached anime image (Screenshot_20261223-160040.jpg) + eyelid blink transition (open & close) & gated AnimeImage reveal.
+-- 6. Fixed stuck transition image: PlayBlink timeout/pcall guard, IntroUtility.Finish resets flags & forces Main/Top/Scale visible.
 
 local function LoadGithubLogosToWorkspace(customUrls: { string }?, customFolder: string?)
 	local folder = customFolder or "hzayday/anime_logos"
@@ -587,67 +588,76 @@ local HzaydayLib = (function()
 		Window.TransitionPlaying = true
 		overlay.BackgroundTransparency = 0
 		overlay.Visible = true
-		if assetId then
-			image.Image = assetId
-		end
+		image.Image = assetId or ""
 
 		local blinkBlur = Instance.new("BlurEffect")
 		blinkBlur.Size = 0
 		blinkBlur.Parent = Lighting
 
-		if mode == "open" then
-			-- Khép mắt nhanh -> hiện ảnh gái xinh -> mở mắt + zoom nhẹ
-			topLid.Size = UDim2.fromScale(1, 0.52)
-			bottomLid.Size = UDim2.fromScale(1, 0.52)
-			image.ImageTransparency = assetId and 0.15 or 1
-			imageScale.Scale = 1.08
-
-			local tBlurIn = TweenService:Create(blinkBlur, TweenInfo.new(0.14, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = 14 })
-			tBlurIn:Play()
-			task.wait(0.12)
-
-			local tTopOpen = Motion.Play(topLid, 0.34, { Size = UDim2.fromScale(1, 0) }, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
-			local tBotOpen = Motion.Play(bottomLid, 0.34, { Size = UDim2.fromScale(1, 0) }, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
-			Motion.Play(image, 0.32, { ImageTransparency = 0 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			Motion.Play(imageScale, 0.52, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			if tTopOpen then tTopOpen.Completed:Wait() end
-			if tBotOpen then tBotOpen.Completed:Wait() end
-
-			task.wait(0.22)
-			local tBlurOut = TweenService:Create(blinkBlur, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = 0 })
-			tBlurOut:Play()
-			local tFade = Motion.Play(overlay, 0.26, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			Motion.Play(image, 0.24, { ImageTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			if tFade then tFade.Completed:Wait() end
-		else
-			-- Hiện ảnh gái xinh -> khép 2 mí mắt đóng GUI
-			topLid.Size = UDim2.fromScale(1, 0)
-			bottomLid.Size = UDim2.fromScale(1, 0)
-			image.ImageTransparency = 1
-			imageScale.Scale = 1
-
-			local tOverlayIn = Motion.Play(overlay, 0.16, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			Motion.Play(image, 0.18, { ImageTransparency = assetId and 0 or 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			TweenService:Create(blinkBlur, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = 12 }):Play()
-			if tOverlayIn then tOverlayIn.Completed:Wait() end
-
-			task.wait(0.12)
-			local tTopClose = Motion.Play(topLid, 0.26, { Size = UDim2.fromScale(1, 0.52) }, Enum.EasingStyle.Exponential, Enum.EasingDirection.In)
-			local tBotClose = Motion.Play(bottomLid, 0.26, { Size = UDim2.fromScale(1, 0.52) }, Enum.EasingStyle.Exponential, Enum.EasingDirection.In)
-			Motion.Play(imageScale, 0.26, { Scale = 1.06 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-			if tTopClose then tTopClose.Completed:Wait() end
-			if tBotClose then tBotClose.Completed:Wait() end
-
-			local tFade = Motion.Play(overlay, 0.16, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			if tFade then tFade.Completed:Wait() end
+		local function waitTween(tw: Tween?, fallbackTime: number)
+			if not tw then
+				task.wait(fallbackTime)
+				return
+			end
+			local done = false
+			local conn = tw.Completed:Connect(function()
+				done = true
+			end)
+			local t0 = os.clock()
+			while not done and (os.clock() - t0) < fallbackTime do
+				task.wait(0.03)
+			end
+			if conn then conn:Disconnect() end
 		end
 
-		pcall(function()
-			blinkBlur:Destroy()
+		local okRun = pcall(function()
+			if mode == "open" then
+				topLid.Size = UDim2.fromScale(1, 0.52)
+				bottomLid.Size = UDim2.fromScale(1, 0.52)
+				image.ImageTransparency = assetId and 0.15 or 1
+				imageScale.Scale = 1.08
+
+				TweenService:Create(blinkBlur, TweenInfo.new(0.14, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = 12 }):Play()
+				task.wait(0.12)
+
+				local tTop = Motion.Play(topLid, 0.3, { Size = UDim2.fromScale(1, 0) }, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+				Motion.Play(bottomLid, 0.3, { Size = UDim2.fromScale(1, 0) }, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+				Motion.Play(image, 0.28, { ImageTransparency = 0 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				Motion.Play(imageScale, 0.45, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				waitTween(tTop, 0.55)
+
+				task.wait(0.22)
+				TweenService:Create(blinkBlur, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = 0 }):Play()
+				local tFade = Motion.Play(overlay, 0.22, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				Motion.Play(image, 0.2, { ImageTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				waitTween(tFade, 0.45)
+			else
+				topLid.Size = UDim2.fromScale(1, 0)
+				bottomLid.Size = UDim2.fromScale(1, 0)
+				image.ImageTransparency = 1
+				imageScale.Scale = 1
+
+				local tIn = Motion.Play(overlay, 0.14, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				Motion.Play(image, 0.16, { ImageTransparency = assetId and 0 or 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				TweenService:Create(blinkBlur, TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = 10 }):Play()
+				waitTween(tIn, 0.35)
+
+				task.wait(0.1)
+				local tClose = Motion.Play(topLid, 0.22, { Size = UDim2.fromScale(1, 0.52) }, Enum.EasingStyle.Exponential, Enum.EasingDirection.In)
+				Motion.Play(bottomLid, 0.22, { Size = UDim2.fromScale(1, 0.52) }, Enum.EasingStyle.Exponential, Enum.EasingDirection.In)
+				Motion.Play(imageScale, 0.22, { Scale = 1.06 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+				waitTween(tClose, 0.45)
+
+				local tFade = Motion.Play(overlay, 0.14, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				waitTween(tFade, 0.35)
+			end
 		end)
+
+		pcall(function() blinkBlur:Destroy() end)
 		overlay.Visible = false
+		image.ImageTransparency = 1
 		Window.TransitionPlaying = false
-		return assetId ~= nil
+		return okRun and assetId ~= nil
 	end
 
 	InstanceUtility.Text = function(Parent: Instance, Text: string, Size: number, FontFace: Font, Color: Color3, Position: UDim2)
@@ -2962,14 +2972,26 @@ local HzaydayLib = (function()
 	end
 
 	IntroUtility.Finish = function(Window: { [string]: any })
+		Window.TransitionPlaying = false
+		Window.TransitionBusy = false
 		Window.ImageReadyForStatic = true
+		if Window.BlinkOverlay then
+			Window.BlinkOverlay.Visible = false
+		end
+		Window.Main.Visible = true
+		if Window.Scale then
+			Window.Scale.Scale = Window.BaseScale or HzaydaySettings.Scale
+		end
+		if Window.Home then
+			Window.Main.Position = Window.Home
+		end
 		InstanceUtility.Slide(Window.Layout, { Position = UDim2.fromScale(-PageUtility.GetSlot(Window.Current), 0) })
 		InstanceUtility.Slide(Window.Main.Top, { Position = UDim2.new() })
-		Motion.Play(Window.Main, 0.85, { BackgroundColor3 = HzaydaySettings.Black })
-		Motion.Play(Window.Ghost, 0.9, { TextTransparency = 0.78 })
-		Motion.Play(Window.GlowImage, 0.9, { ImageTransparency = 0.35 })
-		Motion.Play(Window.Topo, 0.95, { ImageTransparency = 0.82 })
-		Glass.Sweep(Window.Main, Window, 0.82, 0.86)
+		Motion.Play(Window.Main, 0.45, { BackgroundColor3 = HzaydaySettings.Black })
+		Motion.Play(Window.Ghost, 0.45, { TextTransparency = 0.78 })
+		Motion.Play(Window.GlowImage, 0.45, { ImageTransparency = 0.35 })
+		Motion.Play(Window.Topo, 0.5, { ImageTransparency = 0.82 })
+		Glass.Sweep(Window.Main, Window, 0.65, 0.86)
 		CarUtility.RevealStatic(Window, true)
 		if Window.Current and Window.Pages[Window.Current] then
 			PageUtility.StaggerPage(Window, Window.Pages[Window.Current])
@@ -2981,23 +3003,10 @@ local HzaydayLib = (function()
 		ImageTransitionUtility.PlayBlink(Window, "open")
 
 		if not Window.Lite and not Window.Car then
-			CarUtility.Load(Window)
+			pcall(CarUtility.Load, Window)
 		end
-		if not Window.Car or Window.Lite then
-			IntroUtility.Finish(Window)
-			Window.TransitionBusy = false
-			return
-		end
-		local Covers = { IntroUtility.AddCover(Window, 1), IntroUtility.AddCover(Window, -1) }
-		task.wait(HzaydaySettings.IntroWipe + HzaydaySettings.IntroHold)
-		for _, Cover in ipairs(Covers) do
-			Cover:Destroy()
-		end
-		Window.ImageReadyForStatic = true
-		CarUtility.RevealStatic(Window, true)
-		task.wait(HzaydaySettings.IntroReveal * 0.55)
+
 		IntroUtility.Finish(Window)
-		Window.TransitionBusy = false
 	end
 
 	Hzayday.CreateWindow = function(Config: { [string]: any }?)
@@ -3165,7 +3174,7 @@ local HzaydayLib = (function()
 			if Input.KeyCode ~= toggleKey then return end
 			WindowUtility.SetOpen(Window, not Window.Open)
 		end)
-		WindowUtility.BuildToggle(Window, Config.Logo)
+		Window.BuildToggle(Window, Config.Logo)
 		Window.SetOpen = function(Open: boolean)
 			WindowUtility.SetOpen(Window, Open)
 		end
