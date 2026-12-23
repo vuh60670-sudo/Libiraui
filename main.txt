@@ -62,7 +62,7 @@ local HzaydayLib = (function()
 		Glow = "rbxassetid://127417757716538",
 		Topo = "rbxassetid://131358528667987",
 		TransitionVideoUrl = "https://raw.githubusercontent.com/vuh60670-sudo/Anime-video/main/Screenshot_20261223-160040.jpg",
-		TransitionVideoPath = "hzayday/2026-12-23-151832407.mp4",
+		TransitionVideoPath = "Screenshot_20261223-160040.jpg",
 		TransitionTimeout = 8,
 		CustomAssets = {
 			"rbxassetid://97365861655577",
