@@ -34,15 +34,6 @@ local function LoadCleanScript(url: string)
 
 	return result
 end
-
--- Cách dùng: thay link raw GitHub của bạn vào đây
-local HzaydayLib = LoadCleanScript("https://raw.githubusercontent.com/TEN_USER/TEN_REPO/main/main.txt")
-if not HzaydayLib then
-	return
-end
--- ====================================================
-
-
 -- HZAYDAY UI LIBRARY (Apple Liquid Glass 3D & Spatial Motion Edition - Overflow & Empty-Card Fixed)
 -- Fixes:
 -- 1. Removed child Frame injection inside AutomaticSize.Y Section cards & Control rows (eliminates giant empty black sections & missing controls).
