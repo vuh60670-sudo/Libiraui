@@ -4,6 +4,7 @@
 -- 2. Added deterministic LayoutOrder counter per container so controls never overlap or disappear when scrolling/tapping.
 -- 3. Balanced 3-column Page Grid (278px cells) so right-edge tab cards never clip out of bounds.
 -- 4. Kept horizontal ScrollingFrame for SubTabs & layout-safe UIScale tactile detent.
+-- 5. Added workspace video cache/loader for 2026-12-23-151832407.mp4 (open & close full-frame) & gated AnimeImage until video finishes.
 
 local function LoadGithubLogosToWorkspace(customUrls: { string }?, customFolder: string?)
 	local folder = customFolder or "hzayday/anime_logos"
@@ -60,6 +61,9 @@ local HzaydayLib = (function()
 		Logo = "rbxassetid://138691340576184",
 		Glow = "rbxassetid://127417757716538",
 		Topo = "rbxassetid://131358528667987",
+		TransitionVideoUrl = "https://raw.githubusercontent.com/vuh60670-sudo/Anime-video/main/2026-12-23-151832407.mp4",
+		TransitionVideoPath = "hzayday/2026-12-23-151832407.mp4",
+		TransitionTimeout = 8,
 		CustomAssets = {
 			"rbxassetid://97365861655577",
 			"rbxassetid://90187113239672",
@@ -144,6 +148,7 @@ local HzaydayLib = (function()
 	local InstanceUtility = {}
 	local Motion = {}
 	local Glass = {}
+	local VideoUtility = {}
 
 	local ActiveTweens = setmetatable({}, { __mode = "k" })
 	local RimGradients = setmetatable({}, { __mode = "k" })
@@ -270,7 +275,6 @@ local HzaydayLib = (function()
 		return InstanceUtility.AddGlassRim(Parent, Thickness, Transparency, true)
 	end
 
-	-- 3D Volumetric Glass (Strictly skips internal overlay Frames on AutomaticSize containers to avoid Roblox layout bugs)
 	Glass.Apply3D = function(Target: GuiObject, Options: {
 		Thickness: number?,
 		RimTransparency: number?,
@@ -287,7 +291,6 @@ local HzaydayLib = (function()
 			Options.Ambient == true
 		)
 
-		-- Do NOT inject 1x1 overlay frames inside AutomaticSize containers (breaks Roblox AutomaticSize height calculation!)
 		if Options.RimOnly or Target.AutomaticSize ~= Enum.AutomaticSize.None then
 			return Stroke, Grad
 		end
@@ -479,6 +482,135 @@ local HzaydayLib = (function()
 		end
 	end
 
+	VideoUtility.EnsureAsset = function(Window: { [string]: any }): string?
+		if Window.TransitionVideoAsset then
+			return Window.TransitionVideoAsset
+		end
+		local url = Window.TransitionVideoUrl or HzaydaySettings.TransitionVideoUrl
+		local path = Window.TransitionVideoPath or HzaydaySettings.TransitionVideoPath
+		if not url or url == "" then return nil end
+
+		if makefolder and isfolder then
+			local rootFolder = path:match("^([^/]+)")
+			if rootFolder and not isfolder(rootFolder) then pcall(makefolder, rootFolder) end
+		end
+
+		local hasFile = isfile and pcall(isfile, path) and isfile(path)
+		if not hasFile and writefile then
+			local ok, body = pcall(game.HttpGet, game, url)
+			if ok and type(body) == "string" and #body > 1024 and not body:find("<!DOCTYPE html", 1, true) then
+				local okWrite = pcall(writefile, path, body)
+				if okWrite then
+					hasFile = true
+				end
+			end
+		end
+
+		local getAsset = getcustomasset or getsynasset
+		if hasFile and getAsset then
+			local okAsset, assetId = pcall(getAsset, path)
+			if okAsset and assetId then
+				Window.TransitionVideoAsset = assetId
+				return assetId
+			end
+		end
+		return nil
+	end
+
+	VideoUtility.EnsureLayer = function(Window: { [string]: any })
+		if Window.VideoOverlay and Window.VideoOverlay.Parent then
+			return Window.VideoOverlay, Window.VideoFrame
+		end
+		local overlay = InstanceUtility.Create("Frame", {
+			Name = "VideoTransitionOverlay",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = Color3.fromRGB(6, 6, 10),
+			BackgroundTransparency = 0,
+			BorderSizePixel = 0,
+			Visible = false,
+			Active = true,
+			ZIndex = 60,
+		}, Window.Main)
+		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 56) }, overlay)
+
+		local videoFrame = Instance.new("VideoFrame")
+		videoFrame.Name = "TransitionVideo"
+		videoFrame.Size = UDim2.fromScale(1, 1)
+		videoFrame.BackgroundTransparency = 1
+		videoFrame.BorderSizePixel = 0
+		videoFrame.Looped = false
+		videoFrame.Volume = 0
+		videoFrame.ZIndex = 61
+		videoFrame.Parent = overlay
+
+		Window.VideoOverlay = overlay
+		Window.VideoFrame = videoFrame
+		return overlay, videoFrame
+	end
+
+	VideoUtility.PlayFullFrame = function(Window: { [string]: any }, mode: "open" | "close")
+		local assetId = VideoUtility.EnsureAsset(Window)
+		if not assetId then
+			return false
+		end
+
+		local overlay, videoFrame = VideoUtility.EnsureLayer(Window)
+		Window.TransitionPlaying = true
+		overlay.BackgroundTransparency = 0
+		overlay.Visible = true
+		videoFrame.Video = assetId
+		videoFrame.TimePosition = 0
+		videoFrame.Visible = true
+
+		local loaded = videoFrame.IsLoaded
+		if not loaded then
+			local deadline = os.clock() + 3.0
+			while not videoFrame.IsLoaded and os.clock() < deadline and videoFrame.Parent do
+				task.wait(0.05)
+			end
+		end
+
+		local played = false
+		local finished = false
+		local conn: RBXScriptConnection? = nil
+		if videoFrame.IsLoaded then
+			pcall(function()
+				videoFrame:Play()
+				played = true
+			end)
+			conn = videoFrame.Ended:Connect(function()
+				finished = true
+			end)
+		end
+
+		if played then
+			local deadline = os.clock() + (Window.TransitionTimeout or HzaydaySettings.TransitionTimeout)
+			while not finished and os.clock() < deadline and videoFrame.Parent do
+				if videoFrame.TimeLength > 0 and videoFrame.TimePosition >= videoFrame.TimeLength - 0.05 then
+					break
+				end
+				task.wait(0.04)
+			end
+		else
+			task.wait(0.22)
+		end
+
+		if conn then
+			conn:Disconnect()
+		end
+
+		local fadeTw = Motion.Play(overlay, mode == "open" and 0.24 or 0.18, { BackgroundTransparency = 1 })
+		if fadeTw then
+			fadeTw.Completed:Wait()
+		end
+		pcall(function()
+			videoFrame:Pause()
+		end)
+		overlay.Visible = false
+		Window.TransitionPlaying = false
+		return played
+	end
+
 	InstanceUtility.Text = function(Parent: Instance, Text: string, Size: number, FontFace: Font, Color: Color3, Position: UDim2)
 		return InstanceUtility.Create("TextLabel", {
 			BackgroundTransparency = 1,
@@ -650,6 +782,28 @@ local HzaydayLib = (function()
 		end
 	end
 
+	CarUtility.RevealStatic = function(Window: { [string]: any }, animate: boolean?)
+		if not Window.AnimeImage or not Window.AnimeLogos or #Window.AnimeLogos == 0 then return end
+		if not Window.VideoReadyForStatic then
+			Window.AnimeImage.Visible = false
+			Window.AnimeImage.ImageTransparency = 1
+			return
+		end
+		Window.AnimeImage.Visible = not Window.Lite and Window.Open ~= false
+		if not Window.AnimeImage.Visible then return end
+		if animate then
+			Window.AnimeImage.ImageTransparency = 1
+			if Window.AnimeScale then Window.AnimeScale.Scale = 1.04 end
+			Motion.Play(Window.AnimeImage, 0.52, { ImageTransparency = 0 })
+			if Window.AnimeScale then
+				Motion.Play(Window.AnimeScale, 0.6, { Scale = 1 })
+			end
+			Glass.Sweep(Window.AnimeImage, Window, 0.72, 0.86)
+		else
+			Window.AnimeImage.ImageTransparency = 0
+		end
+	end
+
 	CarUtility.Load = function(Window: { [string]: any })
 		local Logos = LoadGithubLogosToWorkspace(Window.CustomImages, Window.ImageFolder)
 		if #Logos == 0 then return end
@@ -659,19 +813,31 @@ local HzaydayLib = (function()
 		Window.AnimeImage.Image = Logos[1]
 		if Window.AnimeScale then Window.AnimeScale.Scale = 1 end
 
+		-- Giữ ảnh tĩnh ẩn cho tới khi video transition hoàn tất
+		if Window.VideoReadyForStatic then
+			CarUtility.RevealStatic(Window, true)
+		else
+			Window.AnimeImage.Visible = false
+			Window.AnimeImage.ImageTransparency = 1
+		end
+
+		if Window.AnimeLoopStarted then return end
+		Window.AnimeLoopStarted = true
+
 		task.spawn(function()
 			local idx = 1
 			while Window.Gui and Window.Gui.Parent do
 				task.wait(Window.ImageInterval or 4.5)
-				if not Window.Lite and Window.Open ~= false and #Window.AnimeLogos > 1 then
+				if not Window.Lite and Window.Open ~= false and Window.VideoReadyForStatic and not Window.TransitionPlaying and #Window.AnimeLogos > 1 then
 					idx = (idx % #Window.AnimeLogos) + 1
 					Motion.Play(Window.AnimeImage, 0.38, { ImageTransparency = 1 })
 					if Window.AnimeScale then
 						Motion.Play(Window.AnimeScale, 0.38, { Scale = 1.035 })
 					end
 					task.wait(0.38)
-					if Window.AnimeImage and Window.AnimeImage.Parent then
+					if Window.AnimeImage and Window.AnimeImage.Parent and Window.VideoReadyForStatic and not Window.TransitionPlaying then
 						Window.AnimeImage.Image = Window.AnimeLogos[idx]
+						Window.AnimeImage.Visible = true
 						if Window.AnimeScale then Window.AnimeScale.Scale = 1.04 end
 						Motion.Play(Window.AnimeImage, 0.52, { ImageTransparency = 0 })
 						if Window.AnimeScale then
@@ -700,8 +866,10 @@ local HzaydayLib = (function()
 
 	CameraUtility.Step = function(Window: { [string]: any }, dt: number)
 		if not Window.Car then return end
-		Window.Viewport.Visible = not Window.Lite and Window.Open ~= false and not Window.Sliding
-		if Window.Lite then return end
+		local showAnime = not Window.Lite and Window.Open ~= false and not Window.Sliding and not Window.TransitionPlaying and Window.VideoReadyForStatic == true
+		Window.Viewport.Visible = showAnime
+		Window.AnimeImage.Visible = showAnime
+		if Window.Lite or not showAnime then return end
 
 		local targetX = (Window.Current == "About") and 0.27 or 0.73
 		local curX = Window.AnimeImage.Position.X.Scale
@@ -1066,7 +1234,6 @@ local HzaydayLib = (function()
 			ScrollBarImageTransparency = 1,
 			ClipsDescendants = true,
 		}, Page)
-		-- 278 * 3 + 14 * 2 + 8 padding = 870px <= 880px (fits 3 columns with zero right-edge clipping)
 		InstanceUtility.Create("UIGridLayout", { CellSize = UDim2.fromOffset(278, 102), CellPadding = UDim2.fromOffset(14, 14), SortOrder = Enum.SortOrder.LayoutOrder }, Window.Grid)
 		InstanceUtility.Create("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 14) }, Window.Grid)
 		SearchUtility.Build(Window, Page)
@@ -1208,7 +1375,6 @@ local HzaydayLib = (function()
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 22) }, Card)
 		InstanceUtility.Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, Card)
 		InstanceUtility.Create("UIPadding", { PaddingBottom = UDim.new(0, 10) }, Card)
-		-- RimOnly = true so AutomaticSize.Y computes exact height with zero blank gaps!
 		local Stroke = Glass.Apply3D(Card, {
 			RimOnly = true,
 			Thickness = 1.45,
@@ -1271,7 +1437,6 @@ local HzaydayLib = (function()
 			Text = "",
 		}, Tab.Container)
 		InstanceUtility.Create("UICorner", { CornerRadius = UDim.new(0, 18) }, Row)
-		-- RimOnly = true keeps rows lightweight when a Section has 15+ controls
 		local Stroke = Glass.Apply3D(Row, {
 			RimOnly = true,
 			Thickness = 1.2,
@@ -2267,6 +2432,9 @@ local HzaydayLib = (function()
 	end
 
 	WindowUtility.SetOpen = function(Window: { [string]: any }, Open: boolean)
+		if Window.TransitionBusy then return end
+		Window.TransitionBusy = true
+
 		Window.OpenToken = (Window.OpenToken or 0) + 1
 		local token = Window.OpenToken
 		Window.Open = Open
@@ -2284,44 +2452,75 @@ local HzaydayLib = (function()
 		Window.Main.Visible = true
 		Window.Sliding = true
 
-		if Open then
-			Window.Scale.Scale = targetScale * 0.93
-			Window.Main.Position = Window.Home + UDim2.fromOffset(0, 14)
-			local twPos = Motion.Play(Window.Main, HzaydaySettings.Motion.Open, { Position = Window.Home }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			Motion.Play(Window.Scale, HzaydaySettings.Motion.Open, { Scale = targetScale }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			if Window.TopBar then
-				Window.TopBar.Position = UDim2.fromOffset(0, -14)
-				Motion.Play(Window.TopBar, 0.34, { Position = UDim2.new() }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			end
-			Glass.Sweep(Window.Main, Window, 0.58, 0.86)
-			if twPos then
-				twPos.Completed:Connect(function()
-					if Window.OpenToken ~= token then return end
-					Window.Sliding = false
-				end)
-			else
-				Window.Sliding = false
-			end
-		else
-			local twPos = Motion.Play(Window.Main, HzaydaySettings.Motion.Close, { Position = Window.Home + UDim2.fromOffset(0, 18) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-			Motion.Play(Window.Scale, HzaydaySettings.Motion.Close, { Scale = targetScale * 0.92 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-			if twPos then
-				twPos.Completed:Connect(function()
-					if Window.OpenToken ~= token then return end
-					Window.Sliding = false
-					if not Window.Open then
-						Window.Main.Visible = false
-					end
-				end)
-			else
-				Window.Sliding = false
-				Window.Main.Visible = false
-			end
-		end
+		task.spawn(function()
+			if Open then
+				Window.VideoReadyForStatic = false
+				if Window.AnimeImage then
+					Window.AnimeImage.Visible = false
+					Window.AnimeImage.ImageTransparency = 1
+				end
+				Window.Scale.Scale = targetScale * 0.93
+				Window.Main.Position = Window.Home + UDim2.fromOffset(0, 14)
 
-		if Window.ToggleStroke then
-			Motion.Play(Window.ToggleStroke, 0.3, { Transparency = Open and 0.12 or 0.45 })
-		end
+				VideoUtility.PlayFullFrame(Window, "open")
+				if Window.OpenToken ~= token then
+					Window.TransitionBusy = false
+					return
+				end
+
+				Window.VideoReadyForStatic = true
+				local twPos = Motion.Play(Window.Main, HzaydaySettings.Motion.Open, { Position = Window.Home }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				Motion.Play(Window.Scale, HzaydaySettings.Motion.Open, { Scale = targetScale }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				if Window.TopBar then
+					Window.TopBar.Position = UDim2.fromOffset(0, -14)
+					Motion.Play(Window.TopBar, 0.34, { Position = UDim2.new() }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				end
+				Glass.Sweep(Window.Main, Window, 0.58, 0.86)
+				CarUtility.RevealStatic(Window, true)
+				if Window.Current and Window.Pages[Window.Current] then
+					PageUtility.StaggerPage(Window, Window.Pages[Window.Current])
+				end
+				if twPos then
+					twPos.Completed:Connect(function()
+						if Window.OpenToken ~= token then return end
+						Window.Sliding = false
+					end)
+				else
+					Window.Sliding = false
+				end
+			else
+				if Window.AnimeImage then
+					Window.AnimeImage.Visible = false
+					Window.AnimeImage.ImageTransparency = 1
+				end
+				VideoUtility.PlayFullFrame(Window, "close")
+				if Window.OpenToken ~= token then
+					Window.TransitionBusy = false
+					return
+				end
+
+				Window.VideoReadyForStatic = false
+				local twPos = Motion.Play(Window.Main, HzaydaySettings.Motion.Close, { Position = Window.Home + UDim2.fromOffset(0, 18) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+				Motion.Play(Window.Scale, HzaydaySettings.Motion.Close, { Scale = targetScale * 0.92 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+				if twPos then
+					twPos.Completed:Connect(function()
+						if Window.OpenToken ~= token then return end
+						Window.Sliding = false
+						if not Window.Open then
+							Window.Main.Visible = false
+						end
+					end)
+				else
+					Window.Sliding = false
+					Window.Main.Visible = false
+				end
+			end
+
+			if Window.ToggleStroke then
+				Motion.Play(Window.ToggleStroke, 0.3, { Transparency = Open and 0.12 or 0.45 })
+			end
+			Window.TransitionBusy = false
+		end)
 	end
 
 	WindowUtility.BuildToggle = function(Window: { [string]: any }, LogoAsset: string?)
@@ -2535,6 +2734,7 @@ local HzaydayLib = (function()
 		Window.Viewport = InstanceUtility.Create("Frame", {
 			BackgroundTransparency = 1,
 			Size = UDim2.fromScale(1, 1),
+			Visible = false,
 			ZIndex = 3,
 		}, Main)
 
@@ -2547,6 +2747,7 @@ local HzaydayLib = (function()
 			Size = UDim2.fromOffset(420, 420),
 			ScaleType = Enum.ScaleType.Fit,
 			ClipsDescendants = true,
+			Visible = false,
 			ImageTransparency = 1,
 			ZIndex = 3,
 		}, Window.Viewport)
@@ -2687,7 +2888,9 @@ local HzaydayLib = (function()
 	IntroUtility.Prepare = function(Window: { [string]: any })
 		Window.Pose = CameraUtility.Copy(HzaydaySettings.Poses.Intro)
 		Window.Goal = HzaydaySettings.Poses.Intro
+		Window.VideoReadyForStatic = false
 		if Window.AnimeImage then
+			Window.AnimeImage.Visible = false
 			Window.AnimeImage.ImageTransparency = 1
 		end
 		Window.Main.BackgroundColor3 = Color3.new(0, 0, 0)
@@ -2721,6 +2924,7 @@ local HzaydayLib = (function()
 	end
 
 	IntroUtility.Finish = function(Window: { [string]: any })
+		Window.VideoReadyForStatic = true
 		InstanceUtility.Slide(Window.Layout, { Position = UDim2.fromScale(-PageUtility.GetSlot(Window.Current), 0) })
 		InstanceUtility.Slide(Window.Main.Top, { Position = UDim2.new() })
 		Motion.Play(Window.Main, 0.85, { BackgroundColor3 = HzaydaySettings.Black })
@@ -2728,14 +2932,22 @@ local HzaydayLib = (function()
 		Motion.Play(Window.GlowImage, 0.9, { ImageTransparency = 0.35 })
 		Motion.Play(Window.Topo, 0.95, { ImageTransparency = 0.82 })
 		Glass.Sweep(Window.Main, Window, 0.82, 0.86)
+		CarUtility.RevealStatic(Window, true)
+		if Window.Current and Window.Pages[Window.Current] then
+			PageUtility.StaggerPage(Window, Window.Pages[Window.Current])
+		end
 	end
 
 	IntroUtility.Play = function(Window: { [string]: any })
+		Window.TransitionBusy = true
+		VideoUtility.PlayFullFrame(Window, "open")
+
 		if not Window.Lite and not Window.Car then
 			CarUtility.Load(Window)
 		end
 		if not Window.Car or Window.Lite then
 			IntroUtility.Finish(Window)
+			Window.TransitionBusy = false
 			return
 		end
 		local Covers = { IntroUtility.AddCover(Window, 1), IntroUtility.AddCover(Window, -1) }
@@ -2743,9 +2955,11 @@ local HzaydayLib = (function()
 		for _, Cover in ipairs(Covers) do
 			Cover:Destroy()
 		end
-		Motion.Play(Window.AnimeImage, HzaydaySettings.IntroReveal, { ImageTransparency = 0 })
+		Window.VideoReadyForStatic = true
+		CarUtility.RevealStatic(Window, true)
 		task.wait(HzaydaySettings.IntroReveal * 0.55)
 		IntroUtility.Finish(Window)
+		Window.TransitionBusy = false
 	end
 
 	Hzayday.CreateWindow = function(Config: { [string]: any }?)
@@ -2768,6 +2982,12 @@ local HzaydayLib = (function()
 			CustomImages = Config.CustomImages,
 			ImageFolder = Config.ImageFolder,
 			ImageInterval = Config.ImageInterval or 4.5,
+			TransitionVideoUrl = Config.TransitionVideoUrl or HzaydaySettings.TransitionVideoUrl,
+			TransitionVideoPath = Config.TransitionVideoPath or HzaydaySettings.TransitionVideoPath,
+			TransitionTimeout = Config.TransitionTimeout or HzaydaySettings.TransitionTimeout,
+			VideoReadyForStatic = false,
+			TransitionPlaying = false,
+			TransitionBusy = false,
 			Dictionary = Config.Dictionary,
 			Language = Config.Language,
 			AddTab = WindowUtility.AddTab,
@@ -2852,6 +3072,7 @@ local HzaydayLib = (function()
 			ScaleType = Enum.ScaleType.Crop,
 		}, Window.Main)
 		WindowUtility.BuildStage(Window, Config)
+		VideoUtility.EnsureLayer(Window)
 		Window.Layout = InstanceUtility.Create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 5 }, Window.Main)
 		Window.LayoutScale = InstanceUtility.Create("UIScale", { Scale = 1 }, Window.Layout)
 		PageUtility.BuildHome(Window, Config)
